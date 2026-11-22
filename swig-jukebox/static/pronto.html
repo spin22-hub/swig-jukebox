@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a08">
+<meta name="robots" content="noindex">
+<title>Jukebox pronto</title>
+<link rel="icon" href="/static/icona.svg">
+<link rel="stylesheet" href="/static/font.css">
+<style>
+:root {
+  --spazio: #070a08; --polvere: #101512; --bordo: #222c26;
+  --stelle: #e8efe6; --nebbia: #8b978e; --disco: #abf500; --caldo: #d6ff7a; --redshift: #ff5a5f; --verde: #abf500;
+  --display: "Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+  --testo: "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: radial-gradient(90vh 90vh at 20% 10%, #101512 0%, var(--spazio) 60%, #050706 100%) fixed; color: var(--stelle); font: 400 17px/1.45 var(--testo); min-height: 100vh; }
+.pagina { max-width: 980px; margin: 0 auto; padding: 28px 16px 60px; }
+a { color: var(--caldo); }
+h1 { font-family: var(--display); font-weight: 400; font-size: clamp(30px, 5vw, 46px); line-height: 1.05; margin: 0 0 6px; }
+.sotto { color: var(--nebbia); margin: 0 0 26px; }
+.griglia { display: grid; grid-template-columns: 1fr 360px; gap: 28px; align-items: start; }
+@media (max-width: 760px) { .griglia { grid-template-columns: 1fr; } }
+ol.controlli { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.controlli li { display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start; background: var(--polvere); border: 1px solid var(--bordo); border-radius: 14px; padding: 14px 16px; }
+.segno { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--bordo); color: var(--nebbia); }
+.ok .segno { background: var(--verde); color: #050706; }
+.attesa .segno { background: var(--disco); color: #050706; }
+.controlli b { display: block; font-size: 18px; }
+.controlli span { color: var(--nebbia); font-size: 15px; }
+.bottone { display: inline-block; margin-top: 8px; background: var(--disco); color: #050706; text-decoration: none; font-weight: 700; padding: 8px 14px; border-radius: 999px; }
+.qr { background: #fff; border-radius: 18px; padding: 18px; }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr.vuoto { aspect-ratio: 1; display: grid; place-items: center; color: #555; text-align: center; font-size: 15px; }
+.host { margin: 10px 0 0; font-size: 15px; color: var(--caldo); overflow-wrap: anywhere; text-align: center; }
+.prova { margin: 14px 0 0; color: var(--nebbia); font-size: 15px; }
+.codice { margin-top: 26px; background: var(--polvere); border: 1px solid var(--bordo); border-radius: 14px; padding: 14px 16px; }
+.codice strong { font-family: var(--display); font-weight: 400; font-size: 30px; letter-spacing: .08em; display: block; margin-top: 2px; }
+.link { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 22px; font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <h1 id="titolo">Jukebox acceso</h1>
+  <p class="sotto" id="sottotitolo">Controllo che sia tutto a posto…</p>
+  <div class="griglia">
+    <div>
+      <ol class="controlli">
+        <li id="c-spotify"><div class="segno">1</div><div><b>Spotify collegato</b><span></span></div></li>
+        <li id="c-musica"><div class="segno">2</div><div><b>Musica in riproduzione</b><span></span></div></li>
+        <li id="c-internet"><div class="segno">3</div><div><b>Raggiungibile dai telefoni</b><span></span></div></li>
+      </ol>
+      <div class="codice">Codice di gestione (per entrare dal telefono, annotalo)<strong id="codice">····-····</strong></div>
+      <div class="link"><a href="/gestione">Apri la gestione</a><a href="/schermo">Schermo per la TV</a><a href="/cartello">Cartellino da stampare</a></div>
+    </div>
+    <div>
+      <div class="qr vuoto" id="qr">Il QR compare quando il jukebox è raggiungibile dai telefoni.</div>
+      <p class="host" id="host"></p>
+      <p class="prova">Per provarlo: spegni il Wi-Fi del telefono, inquadra il QR, cerca un brano e aggiungilo. Deve partire subito dopo quello che sta suonando.</p>
+    </div>
+  </div>
+</div>
+<script src="/static/qrcode.js"></script>
+<script src="/static/qr-svg.js"></script>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  function stato(id, cosa, testo, html) {
+    var li = $(id); li.className = cosa;
+    li.querySelector(".segno").textContent = cosa === "ok" ? "✓" : (cosa === "attesa" ? "…" : "!");
+    var s = li.querySelector("span");
+    if (html) s.innerHTML = html; else s.textContent = testo || "";
+  }
+  var qrPer = null;
+  function aggiorna() {
+    fetch("/api/pronto", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+      if (!d.client_id) stato("c-spotify", "no", "", "Manca il Client ID: rilancia l'installatore.");
+      else if (d.collegato && d.ricollega) stato("c-spotify", "no", "", 'Serve un permesso in più per la playlist delle richieste.<br><a class="bottone" href="/gestione/collega">Ricollega Spotify</a>');
+      else if (d.collegato) stato("c-spotify", "ok", "Il jukebox può leggere e mettere in coda i brani.");
+      else stato("c-spotify", "no", "", 'Non ancora collegato.<br><a class="bottone" href="/gestione/collega">Collega Spotify</a>');
+      if (!d.collegato) stato("c-musica", "attesa", "Prima collega Spotify.");
+      else if (d.suona) stato("c-musica", "ok", "Le richieste dei clienti sono aperte.");
+      else stato("c-musica", "attesa", "Apri Spotify su questo Mac e metti play: le richieste si aprono solo mentre la musica suona.");
+      if (d.indirizzo) stato("c-internet", "ok", "Funziona anche con i dati mobili.");
+      else stato("c-internet", "attesa", "", "Manca l'indirizzo pubblico. Finisci l'installazione di Tailscale e rilancia l'installatore.");
+      $("codice").textContent = d.codice;
+      if (d.indirizzo !== qrPer) {
+        qrPer = d.indirizzo; var q = $("qr");
+        if (d.indirizzo) { q.textContent = ""; q.className = "qr"; q.appendChild(qrSvg(d.indirizzo, "#000", "#fff")); $("host").textContent = d.indirizzo.replace(/^https?:\/\//, ""); }
+        else { q.className = "qr vuoto"; q.textContent = "Il QR compare quando il jukebox è raggiungibile dai telefoni."; $("host").textContent = ""; }
+      }
+      var tutto = d.collegato && !d.ricollega && d.suona && d.indirizzo;
+      $("titolo").textContent = tutto ? "Jukebox pronto" : "Jukebox acceso";
+      $("sottotitolo").textContent = tutto ? "È tutto a posto: fai la prova dal telefono." : "Manca ancora qualcosa: guarda qui sotto (la pagina si aggiorna da sola).";
+    }).catch(function () {
+      $("sottotitolo").textContent = "Il jukebox non risponde: controlla che sia acceso (jukebox.sh stato).";
+    });
+  }
+  aggiorna(); setInterval(aggiorna, 3000);
+})();
+</script>
+</body>
+</html>

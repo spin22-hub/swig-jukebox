@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a08">
+<title>SWIG Jukebox</title>
+<link rel="icon" href="/static/icona.svg">
+<link rel="stylesheet" href="/static/font.css">
+<style>
+:root {
+  --vuoto: #000000;
+  --spazio: #070a08;
+  --polvere: #101512;
+  --bordo: #222c26;
+  --stelle: #e8efe6;
+  --nebbia: #8b978e;
+  --disco: #abf500;
+  --caldo: #d6ff7a;
+  --redshift: #ff5a5f;
+  --display: "Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+  --testo: "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--spazio);
+  color: var(--stelle);
+  font: 400 16px/1.45 var(--testo);
+  min-height: 100vh;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.pagina { max-width: 560px; margin: 0 auto; padding: 0 16px 48px; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--caldo); outline-offset: 2px; }
+
+/* testata */
+.testa { display: flex; align-items: baseline; gap: 10px; padding: 18px 0 6px; }
+.marchio { font-family: var(--display); font-size: 26px; letter-spacing: .04em; line-height: 1; }
+.sotto { color: var(--nebbia); font-size: 14px; }
+
+/* l'orizzonte degli eventi: il brano che suona */
+.orizzonte { display: grid; justify-items: center; text-align: center; padding: 18px 0 10px; }
+.anello {
+  position: relative; width: min(64vw, 248px); aspect-ratio: 1; border-radius: 50%;
+  display: grid; place-items: center;
+}
+.anello::before, .anello::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 200deg, var(--disco), var(--caldo) 18%, #7fc400 34%, #4c6b00 52%, #1d2b00 70%, var(--disco) 100%);
+  animation: gira 28s linear infinite;
+}
+.anello::after { filter: blur(22px); opacity: .55; inset: -6px; }
+.anello.fermo::before, .anello.fermo::after { animation-play-state: paused; filter: grayscale(.7) brightness(.6); }
+.anello.fermo::after { filter: blur(22px) grayscale(.7) brightness(.5); }
+.foro {
+  position: relative; z-index: 1; width: 84%; aspect-ratio: 1; border-radius: 50%;
+  background: var(--vuoto); box-shadow: 0 0 0 7px var(--vuoto), inset 0 0 30px #000;
+  overflow: hidden; display: grid; place-items: center;
+}
+.foro img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.foro .vuoto-testo { color: var(--nebbia); font-size: 13px; padding: 0 24px; }
+@keyframes gira { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .anello::before, .anello::after { animation: none; } }
+
+.ora-titolo { font-family: var(--display); font-size: 22px; line-height: 1.15; margin: 20px 0 4px; max-width: 30ch; overflow-wrap: anywhere; }
+.ora-artista { color: var(--nebbia); margin: 0; }
+.ora-chi { margin: 8px 0 0; font-size: 14px; color: var(--caldo); }
+.barra { width: min(80vw, 280px); height: 4px; border-radius: 2px; background: var(--polvere); margin-top: 14px; overflow: hidden; }
+.barra i { display: block; height: 100%; width: 0; background: var(--disco); }
+
+/* cerca */
+.cerca { margin-top: 28px; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 25px; line-height: 1.15; margin: 0 0 6px; text-wrap: balance; }
+.stato-io { color: var(--nebbia); margin: 0 0 14px; min-height: 1.45em; }
+.stato-io.chiuso { color: var(--caldo); }
+.campo { position: relative; }
+.campo input {
+  width: 100%; height: 54px; border-radius: 14px; border: 2px solid var(--bordo);
+  background: var(--polvere); padding: 0 52px 0 18px; font-size: 17px;
+}
+.campo input::placeholder { color: var(--nebbia); }
+.campo input::-webkit-search-cancel-button, .campo input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.campo input:focus { border-color: var(--disco); outline: none; }
+.campo input:disabled { opacity: .5; }
+.svuota {
+  position: absolute; right: 6px; top: 6px; width: 42px; height: 42px; border-radius: 10px;
+  border: 0; background: transparent; color: var(--nebbia); font-size: 24px; line-height: 1; display: none;
+}
+.campo.pieno .svuota { display: block; }
+
+.lista { list-style: none; margin: 0; padding: 0; }
+.risultati { margin-top: 8px; }
+.riga { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--polvere); }
+.riga img, .riga .copertina { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: var(--polvere); display: block; }
+.riga .titolo { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.riga .chi-artista { color: var(--nebbia); font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
+.riga .nota { font-size: 13px; color: var(--caldo); margin-top: 2px; }
+.esplicito { display: inline-block; font-size: 10px; font-weight: 700; background: var(--nebbia); color: var(--spazio); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+.messaggio-lista { color: var(--nebbia); padding: 14px 0; margin: 0; }
+
+.bottone {
+  height: 40px; min-width: 40px; padding: 0 16px; border-radius: 20px; border: 0;
+  background: var(--disco); color: #0a0d0b; font-weight: 700; white-space: nowrap;
+}
+.bottone.secondario { background: transparent; color: var(--stelle); border: 2px solid var(--bordo); }
+.bottone:disabled { opacity: .45; cursor: default; }
+
+/* coda */
+.coda { margin-top: 34px; }
+.coda h2 { font-family: var(--display); font-weight: 400; font-size: 20px; margin: 0 0 4px; display: flex; gap: 10px; align-items: baseline; }
+.coda h2 small { font-family: var(--testo); font-size: 15px; color: var(--nebbia); }
+.voto {
+  display: grid; grid-template-rows: auto auto; justify-items: center; gap: 0; width: 52px; height: 52px;
+  border-radius: 14px; border: 2px solid var(--bordo); background: transparent; padding: 4px 0 2px;
+}
+.voto svg { width: 16px; height: 12px; }
+.voto b { font-size: 15px; line-height: 1.1; }
+.voto[aria-pressed="true"] { background: var(--disco); border-color: var(--disco); color: #0a0d0b; }
+.voto[aria-pressed="true"] svg path { fill: #0a0d0b; }
+.voto.mio { cursor: default; border-style: dashed; }
+.arriva { font-size: 12px; font-weight: 700; color: #0a0d0b; background: var(--caldo); border-radius: 10px; padding: 2px 9px; }
+.ritira { background: none; border: 0; color: var(--nebbia); text-decoration: underline; font-size: 13px; padding: 2px 0; margin-top: 2px; }
+.etichetta-mio { color: var(--caldo); font-size: 13px; }
+
+.regole { color: var(--nebbia); font-size: 14px; margin-top: 36px; max-width: 60ch; }
+
+/* conferma */
+.velo { position: fixed; inset: 0; background: rgba(3, 5, 4, .78); display: none; align-items: flex-end; justify-content: center; z-index: 10; }
+.velo.aperto { display: flex; }
+.foglio {
+  width: 100%; max-width: 560px; background: var(--polvere); border-radius: 22px 22px 0 0;
+  padding: 22px 16px calc(22px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 40px rgba(0,0,0,.4);
+}
+.foglio .riga { border: 0; padding-top: 0; grid-template-columns: 64px 1fr; }
+.foglio .riga img { width: 64px; height: 64px; }
+.foglio label { display: block; font-size: 14px; color: var(--nebbia); margin: 14px 0 6px; }
+.foglio input { width: 100%; height: 48px; border-radius: 12px; border: 2px solid var(--bordo); background: var(--spazio); padding: 0 14px; font-size: 17px; }
+.foglio input:focus { border-color: var(--disco); outline: none; }
+.azioni { display: flex; gap: 10px; margin-top: 18px; }
+.azioni .bottone { flex: 1; height: 50px; border-radius: 25px; font-size: 17px; }
+.velo.aperto .foglio { animation: sale .22s ease-out; }
+@keyframes sale { from { transform: translateY(30px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .velo.aperto .foglio { animation: none; } }
+
+.avviso {
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  max-width: calc(100% - 32px); background: var(--caldo); color: #0a0d0b; font-weight: 700;
+  padding: 12px 18px; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.4); z-index: 20; display: none;
+}
+.avviso.errore { background: var(--redshift); color: #fff; }
+.avviso.visibile { display: block; }
+
+/* bannato */
+.foglio.ban { text-align: center; padding-top: 34px; }
+.timbro {
+  display: inline-block; font-family: var(--display); font-weight: 700; font-size: 44px; line-height: 1.1; letter-spacing: .14em;
+  color: var(--redshift); border: 4px solid var(--redshift); border-radius: 10px; padding: 4px 18px; transform: rotate(-6deg);
+}
+.velo.aperto .timbro { animation: timbro .4s cubic-bezier(.2, 1.5, .4, 1) both; }
+@keyframes timbro { from { transform: rotate(-6deg) scale(2.4); opacity: 0; } }
+.ban-brano { color: var(--nebbia); margin: 20px 0 6px; font-size: 15px; overflow-wrap: anywhere; }
+.ban-frase { font-size: 19px; font-weight: 700; line-height: 1.35; margin: 0 auto; max-width: 30ch; }
+@media (prefers-reduced-motion: reduce) { .velo.aperto .timbro { animation: none; } }
+</style>
+</head>
+<body>
+<div class="pagina">
+  <header class="testa">
+    <span class="marchio">SWIG</span><span class="sotto">The Black Hole</span>
+  </header>
+
+  <section class="orizzonte" aria-live="polite">
+    <div class="anello fermo" id="anello"><div class="foro" id="foro"><span class="vuoto-testo">Silenzio</span></div></div>
+    <p class="ora-titolo" id="oraTitolo">Nessun brano in riproduzione</p>
+    <p class="ora-artista" id="oraArtista"></p>
+    <p class="ora-chi" id="oraChi" hidden></p>
+    <div class="barra" id="barra" hidden><i id="barraPiena"></i></div>
+  </section>
+
+  <section class="cerca">
+    <h1>Il prossimo pezzo lo scegli tu</h1>
+    <p class="stato-io" id="statoIo"></p>
+    <div class="campo" id="campo">
+      <input id="q" type="search" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false"
+             placeholder="Cerca un brano o un artista" aria-label="Cerca un brano o un artista">
+      <button class="svuota" id="svuota" type="button" aria-label="Cancella la ricerca">×</button>
+    </div>
+    <ul class="lista risultati" id="risultati" aria-live="polite"></ul>
+  </section>
+
+  <section class="coda">
+    <h2>In coda <small id="quanti"></small></h2>
+    <ul class="lista" id="coda"></ul>
+  </section>
+
+  <p class="regole" id="regole"></p>
+</div>
+
+<div class="velo" id="velo">
+  <div class="foglio" role="dialog" aria-modal="true" aria-labelledby="fTitolo">
+    <div class="riga"><img id="fImg" alt=""><div><div class="titolo" id="fTitolo"></div><div class="chi-artista" id="fArtista"></div></div></div>
+    <label for="fNome">Il tuo nome in coda (facoltativo)</label>
+    <input id="fNome" maxlength="18" autocomplete="nickname" placeholder="Es. Ciro">
+    <div class="azioni">
+      <button class="bottone secondario" id="fAnnulla" type="button">Annulla</button>
+      <button class="bottone" id="fConferma" type="button">Aggiungi in coda</button>
+    </div>
+  </div>
+</div>
+
+<div class="velo" id="veloBan">
+  <div class="foglio ban" role="alertdialog" aria-modal="true" aria-labelledby="banTimbro" aria-describedby="banFrase">
+    <div class="timbro" id="banTimbro">BANNATO</div>
+    <p class="ban-brano" id="banBrano"></p>
+    <p class="ban-frase" id="banFrase"></p>
+    <div class="azioni"><button class="bottone" id="banOk" type="button">Scelgo un altro brano</button></div>
+  </div>
+</div>
+
+<div class="avviso" id="avviso" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var stato = null, ricevutoAlle = 0, scelta = null, ultimaRicerca = "", timerRicerca = null, timerAvviso = null;
+
+  function el(tag, attr, figli) {
+    var n = document.createElement(tag);
+    if (attr) for (var k in attr) {
+      if (attr[k] == null || attr[k] === false) continue;
+      if (k === "testo") n.textContent = attr[k];
+      else if (k === "classe") n.className = attr[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attr[k]);
+      else n.setAttribute(k, attr[k] === true ? "" : attr[k]);
+    }
+    (figli || []).forEach(function (f) { if (f != null) n.appendChild(typeof f === "string" ? document.createTextNode(f) : f); });
+    return n;
+  }
+
+  function api(percorso, corpo) {
+    var opz = corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : { cache: "no-store" };
+    return fetch(percorso, opz).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (!r.ok) { var e = new Error(d.errore || "Qualcosa non ha funzionato: riprova"); e.dati = d; throw e; }
+        return d;
+      });
+    }, function () { throw new Error("Connessione assente: controlla la rete e riprova"); });
+  }
+
+  function avviso(testo, errore) {
+    var a = $("avviso");
+    a.textContent = testo;
+    a.className = "avviso visibile" + (errore ? " errore" : "");
+    clearTimeout(timerAvviso);
+    timerAvviso = setTimeout(function () { a.className = "avviso"; }, 3200);
+  }
+
+  function leggiNome() { try { return localStorage.getItem("swig_nome") || ""; } catch (e) { return ""; } }
+  function salvaNome(n) { try { localStorage.setItem("swig_nome", n); } catch (e) {} }
+
+  function artisti(a) { return (a || []).join(", "); }
+  function mmss(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2); }
+
+  function freccia() {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+    s.setAttribute("viewBox", "0 0 16 12"); s.setAttribute("aria-hidden", "true");
+    p.setAttribute("d", "M8 0 16 12H0z"); p.setAttribute("fill", "currentColor"); s.appendChild(p);
+    return s;
+  }
+
+  function copertina(src) {
+    return src ? el("img", { src: src, alt: "", loading: "lazy" }) : el("span", { classe: "copertina" });
+  }
+
+  /* --- brano in riproduzione --- */
+  function disegnaAdesso() {
+    var a = stato && stato.adesso, anello = $("anello"), foro = $("foro");
+    var chiave = a ? (a.img || a.nome) : "";
+    if (foro.getAttribute("data-chiave") !== chiave) {
+      foro.textContent = "";
+      foro.setAttribute("data-chiave", chiave);
+      if (a && a.img) foro.appendChild(el("img", { src: a.img, alt: "Copertina di " + a.nome }));
+      else foro.appendChild(el("span", { classe: "vuoto-testo", testo: a ? "" : "Silenzio" }));
+    }
+    if (!a) {
+      anello.className = "anello fermo";
+      $("oraTitolo").textContent = "Nessun brano in riproduzione";
+      $("oraArtista").textContent = "";
+      $("oraChi").hidden = true; $("barra").hidden = true;
+      return;
+    }
+    anello.className = "anello" + (a.suona ? "" : " fermo");
+    $("oraTitolo").textContent = a.nome;
+    $("oraArtista").textContent = artisti(a.artisti);
+    $("oraChi").hidden = !a.richiesto;
+    $("oraChi").textContent = a.chi ? "L'ha chiesto " + a.chi : "Richiesto da un cliente";
+    $("barra").hidden = false;
+    aggiornaBarra();
+  }
+
+  function aggiornaBarra() {
+    var a = stato && stato.adesso;
+    if (!a || !a.durata) return;
+    var p = a.progresso + (a.suona ? Date.now() - ricevutoAlle : 0);
+    $("barraPiena").style.width = Math.min(100, p / a.durata * 100) + "%";
+  }
+
+  /* --- riga di stato personale --- */
+  function disegnaStatoIo() {
+    var s = $("statoIo"), q = $("q");
+    if (!stato) return;
+    q.disabled = !stato.aperto;
+    if (!stato.aperto) { s.className = "stato-io chiuso"; s.textContent = stato.motivo_chiuso || "Le richieste sono chiuse."; return; }
+    s.className = "stato-io";
+    var io = stato.io || {}, max = stato.regole.max_attesa_per_ospite;
+    var attesa = (io.attendi_s || 0) - (Date.now() - ricevutoAlle) / 1000;
+    if (io.in_coda >= max) s.textContent = io.in_coda === 1 ? "Hai un brano in coda: quando passa puoi chiederne un altro." : "Hai " + io.in_coda + " brani in coda: quando passano puoi chiederne altri.";
+    else if (attesa > 0) s.textContent = "Puoi chiedere il prossimo tra " + mmss(attesa) + ". Intanto puoi votare quelli in coda.";
+    else if (io.in_coda > 0) s.textContent = "Puoi chiedere ancora " + (max - io.in_coda === 1 ? "un brano." : (max - io.in_coda) + " brani.");
+    else s.textContent = "Cerca su Spotify e aggiungi fino a " + (max === 1 ? "un brano" : max + " brani") + " alla coda.";
+  }
+
+  /* --- coda --- */
+  function disegnaCoda() {
+    var ul = $("coda"); ul.textContent = "";
+    var coda = (stato && stato.coda) || [];
+    $("quanti").textContent = coda.length ? (coda.length === 1 ? "1 brano" : coda.length + " brani") : "";
+    if (!coda.length) {
+      ul.appendChild(el("li", { classe: "messaggio-lista", testo: stato && stato.aperto ? "La coda è vuota: il prossimo pezzo può essere il tuo." : "La coda è vuota." }));
+      return;
+    }
+    coda.forEach(function (r) {
+      var info = [el("div", { classe: "titolo", testo: r.nome }), el("div", { classe: "chi-artista", testo: artisti(r.artisti) })];
+      if (r.mio) {
+        var nota = el("div", { classe: "etichetta-mio", testo: "La tua richiesta" });
+        info.push(nota);
+        if (r.stato === "attesa") info.push(el("button", { classe: "ritira", type: "button", testo: "Ritira", onclick: function () { ritira(r); } }));
+      } else if (r.chi) {
+        info.push(el("div", { classe: "chi-artista", testo: "Chiesto da " + r.chi }));
+      }
+      var destra;
+      if (r.stato === "inviato") destra = el("span", { classe: "arriva", testo: "Tra poco" });
+      else if (r.mio) destra = el("span", { classe: "voto mio", "aria-label": r.voti + " voti" }, [freccia(), el("b", { testo: String(r.voti) })]);
+      else destra = el("button", { classe: "voto", type: "button", "aria-pressed": r.votato ? "true" : "false",
+        "aria-label": (r.votato ? "Togli il voto a " : "Vota ") + r.nome + ", " + r.voti + " voti",
+        onclick: function () { vota(r.id); } }, [freccia(), el("b", { testo: String(r.voti) })]);
+      ul.appendChild(el("li", { classe: "riga" }, [copertina(r.img_piccola || r.img), el("div", null, info), destra]));
+    });
+  }
+
+  function disegnaRegole() {
+    if (!stato) return;
+    var r = stato.regole;
+    var t = "Fino a " + (r.max_attesa_per_ospite === 1 ? "un brano" : r.max_attesa_per_ospite + " brani") + " in coda a testa";
+    t += r.minuti_tra_richieste > 0 ? ", uno ogni " + r.minuti_tra_richieste + " minuti. " : ". ";
+    t += "I brani più votati passano prima, e chi aspetta da tanto sale da solo.";
+    if (r.ore_senza_ripetizioni > 0) t += " Un brano già passato nelle ultime " + (r.ore_senza_ripetizioni === 1 ? "ora" : r.ore_senza_ripetizioni + " ore") + " non si può richiedere.";
+    t += " Quando la coda è vuota suona la playlist dello SWIG.";
+    $("regole").textContent = t;
+  }
+
+  function aggiorna() {
+    return api("/api/stato").then(function (d) {
+      stato = d; ricevutoAlle = Date.now();
+      disegnaAdesso(); disegnaStatoIo(); disegnaCoda(); disegnaRegole();
+      if (!$("fNome").value && d.io && d.io.nome && !leggiNome()) salvaNome(d.io.nome);
+    }).catch(function () {});
+  }
+
+  /* --- ricerca --- */
+  function cerca(testo) {
+    var ul = $("risultati");
+    if (testo.length < 2) { ul.textContent = ""; return; }
+    ultimaRicerca = testo;
+    api("/api/cerca?q=" + encodeURIComponent(testo)).then(function (d) {
+      if (testo !== ultimaRicerca) return;
+      disegnaRisultati(d.risultati || []);
+    }).catch(function (e) {
+      if (testo !== ultimaRicerca) return;
+      ul.textContent = ""; ul.appendChild(el("li", { classe: "messaggio-lista", testo: e.message }));
+    });
+  }
+
+  function disegnaRisultati(lista) {
+    var ul = $("risultati"); ul.textContent = "";
+    if (!lista.length) { ul.appendChild(el("li", { classe: "messaggio-lista", testo: "Nessun brano trovato: prova con titolo e artista." })); return; }
+    lista.forEach(function (b) {
+      var titolo = el("div", { classe: "titolo" }, [b.nome, b.esplicito ? el("span", { classe: "esplicito", title: "Esplicito", testo: "E" }) : null]);
+      var info = [titolo, el("div", { classe: "chi-artista", testo: artisti(b.artisti) })];
+      var destra = null;
+      if (b.stato === "ok") destra = el("button", { classe: "bottone", type: "button", testo: "Aggiungi", onclick: function () { apriConferma(b); } });
+      else if (b.stato === "in_coda") {
+        info.push(el("div", { classe: "nota", testo: "È già in coda" }));
+        destra = el("button", { classe: "bottone secondario", type: "button", testo: b.votato ? "Votato" : "Vota", "aria-pressed": b.votato ? "true" : "false",
+          onclick: function () { vota(b.richiesta).then(function () { cerca(ultimaRicerca); }); } });
+      } else info.push(el("div", { classe: "nota", testo: b.motivo }));
+      ul.appendChild(el("li", { classe: "riga" }, [copertina(b.img_piccola || b.img), el("div", null, info), destra]));
+    });
+  }
+
+  $("q").addEventListener("input", function () {
+    var v = this.value.trim();
+    $("campo").className = "campo" + (this.value ? " pieno" : "");
+    clearTimeout(timerRicerca);
+    timerRicerca = setTimeout(function () { cerca(v); }, 380);
+  });
+  $("q").addEventListener("keydown", function (e) { if (e.key === "Enter") { clearTimeout(timerRicerca); cerca(this.value.trim()); this.blur(); } });
+  $("svuota").addEventListener("click", function () {
+    $("q").value = ""; $("campo").className = "campo"; ultimaRicerca = ""; $("risultati").textContent = ""; $("q").focus();
+  });
+
+  /* --- conferma e azioni --- */
+  function apriConferma(b) {
+    scelta = b;
+    $("fImg").src = b.img_piccola || b.img || "";
+    $("fTitolo").textContent = b.nome;
+    $("fArtista").textContent = artisti(b.artisti);
+    $("fNome").value = leggiNome() || (stato && stato.io && stato.io.nome) || "";
+    $("velo").className = "velo aperto";
+    $("fConferma").disabled = false;
+    setTimeout(function () { $("fConferma").focus(); }, 50);
+  }
+  function chiudiConferma() { $("velo").className = "velo"; scelta = null; }
+  $("fAnnulla").addEventListener("click", chiudiConferma);
+  $("velo").addEventListener("click", function (e) { if (e.target === this) chiudiConferma(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && scelta) chiudiConferma(); });
+  $("fConferma").addEventListener("click", function () {
+    if (!scelta) return;
+    var nome = $("fNome").value.trim(), brano = scelta;
+    salvaNome(nome);
+    this.disabled = true;
+    api("/api/richiedi", { id: scelta.id, nome: nome }).then(function (d) {
+      chiudiConferma();
+      avviso(d.messaggio === "Aggiunto in coda" ? "Aggiunto in coda" : d.messaggio);
+      $("q").value = ""; $("campo").className = "campo"; ultimaRicerca = ""; $("risultati").textContent = "";
+      aggiorna();
+    }).catch(function (e) {
+      $("fConferma").disabled = false;
+      chiudiConferma();
+      if (e.dati && e.dati.bannato) mostraBan(brano, e.message);
+      else avviso(e.message, true);
+      aggiorna();
+    });
+  });
+
+  function mostraBan(b, frase) {
+    $("banBrano").textContent = b ? b.nome + " · " + artisti(b.artisti) : "";
+    $("banFrase").textContent = frase;
+    $("veloBan").className = "velo aperto";
+    setTimeout(function () { $("banOk").focus(); }, 50);
+  }
+  function chiudiBan() { $("veloBan").className = "velo"; }
+  $("banOk").addEventListener("click", function () { chiudiBan(); $("q").focus(); });
+  $("veloBan").addEventListener("click", function (e) { if (e.target === this) chiudiBan(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") chiudiBan(); });
+
+  function vota(id) {
+    return api("/api/vota", { richiesta: id }).then(function (d) {
+      avviso(d.votato ? "Voto aggiunto" : "Voto tolto");
+      aggiorna();
+    }).catch(function (e) { avviso(e.message, true); aggiorna(); });
+  }
+
+  function ritira(r) {
+    api("/api/ritira", { richiesta: r.id }).then(function (d) { avviso(d.messaggio); aggiorna(); })
+      .catch(function (e) { avviso(e.message, true); aggiorna(); });
+  }
+
+  /* --- ritmo --- */
+  aggiorna();
+  setInterval(function () { if (!document.hidden) aggiorna(); }, 5000);
+  setInterval(function () { aggiornaBarra(); disegnaStatoIo(); }, 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) aggiorna(); });
+})();
+</script>
+</body>
+</html>

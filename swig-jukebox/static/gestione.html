@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070a08">
+<meta name="robots" content="noindex">
+<title>Gestione del jukebox</title>
+<link rel="icon" href="/static/icona.svg">
+<link rel="manifest" href="/static/jukebox.webmanifest">
+<link rel="apple-touch-icon" href="/static/app-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Jukebox">
+<link rel="stylesheet" href="/static/font.css">
+<style>
+:root {
+  --vuoto: #000000; --spazio: #070a08; --polvere: #101512; --bordo: #222c26;
+  --stelle: #e8efe6; --nebbia: #8b978e; --disco: #abf500; --caldo: #d6ff7a; --redshift: #ff5a5f; --verde: #abf500;
+  --display: "Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+  --testo: "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--spazio); color: var(--stelle); font: 400 16px/1.45 var(--testo); }
+.pagina { max-width: 760px; margin: 0 auto; padding: 0 16px 60px; }
+button, input, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--caldo); outline-offset: 2px; }
+a { color: var(--caldo); }
+.testa { display: flex; align-items: baseline; gap: 10px; padding: 18px 0 4px; flex-wrap: wrap; }
+.marchio { font-family: var(--display); font-size: 24px; letter-spacing: .04em; line-height: 1; }
+.sotto { color: var(--nebbia); font-size: 15px; }
+.esci { margin-left: auto; background: none; border: 0; color: var(--nebbia); text-decoration: underline; cursor: pointer; padding: 6px 0; }
+/* 1.16: menù della gestione (Spin, 21/11/2026: la pagina era troppo lunga) */
+.menu { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(5, 1fr); margin: 6px -16px 0; padding: 0 16px; background: var(--spazio); border-bottom: 1px solid var(--bordo); }
+.menu button { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 12px 0 10px; font: 600 15px var(--display); letter-spacing: .03em; color: var(--nebbia); cursor: pointer; }
+.menu button[aria-current="page"] { color: var(--stelle); border-bottom-color: var(--disco); }
+@media (max-width: 359px) { .menu button { font-size: 13px; } }
+.menu button .punto { display: inline-block; width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--disco); vertical-align: middle; }
+section:first-of-type { margin-top: 18px; }
+.collegamenti { display: flex; gap: 18px; flex-wrap: wrap; font-size: 15px; margin: 6px 0 4px; }
+
+section { margin-top: 28px; }
+h2 { font-family: var(--display); font-weight: 400; font-size: 20px; margin: 0 0 10px; display: flex; gap: 10px; align-items: baseline; }
+h2 small { font-family: var(--testo); font-size: 15px; color: var(--nebbia); }
+.pannello { background: var(--polvere); border-radius: 16px; padding: 16px; }
+.riga-stato { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.punto { width: 10px; height: 10px; border-radius: 50%; background: var(--redshift); flex: none; }
+.punto.ok { background: var(--verde); }
+.ora { display: grid; grid-template-columns: 64px 1fr; gap: 14px; align-items: center; margin-top: 14px; }
+.ora img, .ora .copertina { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; background: var(--spazio); display: block; }
+.ora .t { font-weight: 700; }
+.ora .a, .muto { color: var(--nebbia); font-size: 15px; }
+.allarme { background: rgba(255, 90, 95, .14); border-left: 4px solid var(--redshift); padding: 10px 12px; border-radius: 6px; margin-top: 12px; }
+.comandi { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+
+.bottone { height: 44px; padding: 0 18px; border-radius: 22px; border: 0; background: var(--disco); color: #0a0d0b; font-weight: 700; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
+.bottone.secondario { background: transparent; color: var(--stelle); border: 2px solid var(--bordo); }
+.bottone.pericolo { background: transparent; color: #ffb0b2; border: 2px solid var(--redshift); }
+.bottone:disabled { opacity: .5; cursor: default; }
+.piccolo { height: 36px; padding: 0 12px; border-radius: 18px; font-size: 14px; }
+
+.lista { list-style: none; margin: 0; padding: 0; }
+.tab-stat { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.tab-stat th { text-align: right; font-weight: 600; color: var(--nebbia); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--bordo); }
+.tab-stat td { text-align: right; padding: 6px; border-bottom: 1px solid var(--bordo); }
+.tab-stat th:first-child, .tab-stat td:first-child { text-align: left; }
+#statistiche { overflow-x: auto; }
+.voce { padding: 12px 0; border-bottom: 1px solid var(--polvere); display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: start; }
+.voce img, .voce .copertina { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--polvere); display: block; }
+.voce .t { font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+.voce .a { color: var(--nebbia); font-size: 14px; overflow-wrap: anywhere; }
+.voce .voti { font-weight: 700; color: var(--caldo); white-space: nowrap; }
+.voce .azioni { grid-column: 2 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.etichetta { font-size: 12px; font-weight: 700; color: #0a0d0b; background: var(--caldo); border-radius: 10px; padding: 1px 8px; margin-left: 6px; }
+.passato { display: grid; grid-template-columns: 52px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--polvere); font-size: 15px; }
+.passato .ora-p { color: var(--nebbia); font-variant-numeric: tabular-nums; }
+.passato .chi { color: var(--caldo); }
+
+form .campo { display: grid; grid-template-columns: 1fr 96px; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--bordo); }
+form .campo.spunta { grid-template-columns: 1fr auto; }
+form .campo.largo { grid-template-columns: 1fr; }
+form .campo.cursore { grid-template-columns: 1fr 150px; }
+form .campo input[type="range"] { width: 100%; accent-color: var(--disco); }
+form label { line-height: 1.3; }
+form label small { display: block; color: var(--nebbia); font-size: 14px; }
+form input[type=number], form input[type=text], form input[type=url], form textarea, .entra input {
+  width: 100%; border-radius: 10px; border: 2px solid var(--bordo); background: var(--spazio); padding: 10px 12px; font-size: 16px;
+}
+form input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--disco); }
+form textarea { min-height: 120px; resize: vertical; }
+input:focus, textarea:focus { border-color: var(--disco); outline: none; }
+
+.entra { max-width: 380px; margin: 12vh auto 0; padding: 0 16px; }
+.entra h1 { font-family: var(--display); font-weight: 400; font-size: 26px; margin: 18px 0 8px; }
+.entra p { color: var(--nebbia); margin: 0 0 18px; }
+.entra input { height: 52px; font-size: 20px; letter-spacing: .12em; text-transform: uppercase; }
+.entra .bottone { width: 100%; justify-content: center; height: 50px; margin-top: 12px; font-size: 17px; }
+.errore-testo { color: #ffb0b2; min-height: 1.4em; margin-top: 10px; }
+
+.avviso { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100% - 32px);
+  background: var(--caldo); color: #0a0d0b; font-weight: 700; padding: 12px 18px; border-radius: 14px; box-shadow: 0 8px 30px rgba(0,0,0,.4); display: none; z-index: 5; }
+.avviso.errore { background: var(--redshift); color: #fff; }
+.avviso.visibile { display: block; }
+.timbro { display: inline-block; font-family: var(--display); font-weight: 700; letter-spacing: .12em; color: var(--redshift); border: 2px solid var(--redshift); border-radius: 6px; padding: 0 8px; transform: rotate(-4deg); font-size: 14px; }
+.come { margin: 12px 0 0; padding-left: 20px; color: var(--nebbia); font-size: 15px; }
+.come li { margin: 3px 0; }
+.decisioni { list-style: none; margin: 10px 0 0; padding: 0; font-size: 14px; }
+.decisioni li { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--bordo); }
+.decisioni .si { color: #ffb0b2; font-weight: 700; }
+.decisioni .no { color: var(--nebbia); }
+/* classifica DJ (1.10) */
+.schede { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.schede button { height: 36px; padding: 0 14px; border-radius: 18px; border: 2px solid var(--bordo); background: transparent; color: var(--stelle); cursor: pointer; font-size: 14px; }
+.schede button[aria-pressed="true"] { background: var(--disco); border-color: var(--disco); color: #0a0d0b; font-weight: 700; }
+.dj { list-style: none; margin: 8px 0 0; padding: 0; }
+.dj > li { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--bordo); }
+.dj .pos { color: var(--nebbia); font-variant-numeric: tabular-nums; }
+.dj .nome { font-weight: 700; overflow-wrap: anywhere; }
+.dj .punti { font-weight: 700; color: var(--caldo); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dj .storia { grid-column: 2 / -1; color: var(--nebbia); font-size: 13px; line-height: 1.5; }
+.dj .storia b { font-weight: 700; color: var(--stelle); }
+.dj .azioni { grid-column: 2 / -1; display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+#formPunti .campo { grid-template-columns: 1fr 84px; }
+.titoletto { font-family: var(--display); font-size: 16px; margin: 18px 0 0; }
+/* 1.11: apertura, annunci, giro, premi */
+.aperti { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.aperti .bottone { height: 52px; font-size: 17px; }
+.tab-stat .puntuale { color: var(--verde); }
+.tab-stat .limite { color: var(--caldo); }
+.tab-stat .tardi { color: #ffb0b2; font-weight: 700; }
+.frasi { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 0; }
+.frasi button { min-height: 36px; padding: 6px 12px; border-radius: 18px; border: 2px solid var(--bordo); background: transparent; color: var(--stelle); cursor: pointer; font-size: 14px; text-align: left; }
+.annuncio-riga { display: grid; grid-template-columns: 92px 1fr auto; gap: 8px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--bordo); }
+.annuncio-riga input[type=text] { padding: 8px 10px; }
+.annuncio-riga .testo-a { grid-column: 1 / -1; }
+.annuncio-riga .giorni { grid-column: 1 / -1; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.giorni button { width: 36px; height: 32px; border-radius: 8px; border: 2px solid var(--bordo); background: transparent; color: var(--nebbia); cursor: pointer; font-size: 13px; }
+.giorni button[aria-pressed="true"] { background: var(--disco); border-color: var(--disco); color: #0a0d0b; font-weight: 700; }
+.annuncio-riga .fatto { color: var(--nebbia); font-size: 13px; }
+.barra-giro { height: 8px; border-radius: 4px; background: var(--spazio); overflow: hidden; margin: 10px 0 4px; }
+.barra-giro i { display: block; height: 100%; background: var(--disco); }
+.piccola-lista { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; }
+.piccola-lista li { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--bordo); }
+.piccola-lista .a { color: var(--nebbia); }
+.radio-riga { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--bordo); }
+.radio-riga textarea { grid-column: 1 / -1; padding: 8px 10px; min-height: 58px; resize: vertical; }
+.radio-riga .riga-com { grid-column: 1 / -1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.radio-riga select { width: 100%; }
+#raFile { max-width: 100%; color: var(--nebbia); }
+select { font: inherit; color: inherit; background: var(--spazio); border: 2px solid var(--bordo); border-radius: 10px; padding: 8px 10px; }
+</style>
+</head>
+<body>
+
+<div class="entra" id="vistaEntra" hidden>
+  <div class="testa"><span class="marchio">SWIG</span><span class="sotto">The Black Hole</span></div>
+  <h1>Gestione del jukebox</h1>
+  <p>Inserisci il codice di gestione che ti ha dato l'installazione.</p>
+  <form id="formEntra">
+    <input id="codice" autocomplete="current-password" autocapitalize="characters" spellcheck="false" aria-label="Codice di gestione" placeholder="Codice">
+    <button class="bottone" type="submit">Entra</button>
+    <div class="errore-testo" id="erroreEntra" role="alert"></div>
+  </form>
+</div>
+
+<div class="pagina" id="vistaGestione" hidden>
+  <header class="testa">
+    <span class="marchio">SWIG</span><span class="sotto">Gestione del jukebox</span>
+    <button class="esci" id="esci" type="button">Esci</button>
+  </header>
+  <nav class="menu" id="menu" aria-label="Parti della gestione">
+    <button type="button" data-gruppo="stasera">Stasera</button>
+    <button type="button" data-gruppo="musica">Musica</button>
+    <button type="button" data-gruppo="radio">Radio</button>
+    <button type="button" data-gruppo="clienti">Clienti</button>
+    <button type="button" data-gruppo="sistema">Sistema</button>
+  </nav>
+  <p class="allarme vuoto" id="erroreAperture" data-gruppo="sistema" hidden></p>
+  <nav class="collegamenti" data-gruppo="sistema" hidden>
+    <a href="/" target="_blank" rel="noopener">Pagina dei clienti</a>
+    <a href="/schermo" target="_blank" rel="noopener">Schermo con QR</a>
+    <a href="/cartello" target="_blank" rel="noopener">Cartellino da stampare</a>
+  </nav>
+
+  <section data-gruppo="stasera" hidden>
+    <h2>Adesso</h2>
+    <div class="pannello" id="adesso"></div>
+  </section>
+
+  <section data-gruppo="radio" hidden>
+    <h2>SWIG Radio <small id="quantiRadio"></small></h2>
+    <div class="pannello">
+      <p class="muto" style="margin:0">La musica come una radio: ogni tanto un intervento sopra il finale di un brano della playlist, con la musica che si abbassa un po'. Le richieste dei clienti hanno la loro voce, sopra l'inizio del brano. A giro: jingle, promozione, jingle, informazione.</p>
+      <form id="formRadio">
+        <div class="campo spunta"><label for="ra_attiva">Interventi della radio<small>Mai sulle richieste dei clienti (hanno la loro voce) e mai subito dopo un altro annuncio.</small></label><input type="checkbox" id="ra_attiva"></div>
+        <div class="campo"><label for="ra_ogni">Un intervento ogni quanti brani</label><input type="number" id="ra_ogni" min="1" max="20" step="1"></div>
+        <div class="campo"><label for="ra_stile">Voce di tutti gli annunci<small>Radio: voce chiara, con sigla o stacco musicale. Megafono: voce distorta, fischio e sirena.</small></label><select id="ra_stile"><option value="radio">Radio (chiara)</option><option value="megafono">Megafono</option></select></div>
+        <div class="campo cursore"><label for="ra_volume">Volume della voce <b id="ra_volume_n"></b><small>Per tutti gli annunci, le sigle e «Ascolta». Sopra il 100% la voce può gracchiare.</small></label><input type="range" id="ra_volume" min="20" max="150" step="10"></div>
+        <div class="campo cursore"><label for="ra_abbassa">Quanto si abbassa la musica<small>Mentre parla la voce, come in radio: la musica scende piano e poi risale.</small></label><select id="ra_abbassa"><option value="leggero">Leggero (a metà)</option><option value="medio">Medio</option><option value="forte">Forte</option></select></div>
+        <h3 class="titoletto">Messaggi della radio</h3>
+        <p class="muto" style="margin:6px 0 0">{dj} e {punti} diventano il primo DJ di stasera e i suoi punti (se stasera non c'è nessuno, il messaggio si salta). Scrivi i numeri in lettere e i siti come «swigbar punto net».</p>
+        <div id="raElenco"></div>
+        <div class="comandi"><button class="bottone secondario piccolo" type="button" id="raAggiungi">Aggiungi un messaggio</button><button class="bottone secondario piccolo" type="button" id="raPartenza">Rimetti quelli di partenza</button></div>
+        <div class="comandi"><button class="bottone" type="submit">Salva la radio</button></div>
+      </form>
+      <h3 class="titoletto">I tuoi jingle</h3>
+      <p class="muto" style="margin:6px 0 0">Se ne carichi, al posto dei jingle letti dalla voce passano i tuoi, a giro (mp3, m4a, wav o aiff, fino a 15 MB).</p>
+      <div class="comandi"><input type="file" id="raFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.aif,.aiff"><button class="bottone secondario" type="button" id="raCarica">Carica</button></div>
+      <ul class="piccola-lista" id="raJingle"></ul>
+      <h3 class="titoletto">Voci da speaker</h3>
+      <p class="muto" style="margin:6px 0 0">Voci gratis che girano sul Mac del locale, senza internet e senza abbonamento. Si scaricano una volta sola (qualche minuto), poi «Usa questa». Nicola e Sara sono le più naturali ma ci mettono qualche secondo a preparare una frase nuova; Paola è più veloce.</p>
+      <ul class="piccola-lista" id="raVoci"></ul>
+      <p class="muto" id="raVoceNota" style="margin:12px 0 0"></p>
+      <audio id="raAudio" preload="none"></audio>
+    </div>
+  </section>
+
+  <section data-gruppo="radio" hidden>
+    <h2>Annunci <small id="quantiAnnunci"></small></h2>
+    <div class="pannello">
+      <p class="muto" style="margin:0">La voce dello SWIG dalle casse del locale (radio o megafono, si sceglie in SWIG Radio). La musica si abbassa e il testo va sulle TV.</p>
+      <div class="allarme" id="annunciAvviso" hidden></div>
+      <form id="formAnnuncio">
+        <div class="campo largo"><label for="an_testo">Annuncia adesso<small>Scrivi i numeri in lettere («meno due euro»): la voce li legge meglio.</small></label><textarea id="an_testo" rows="2" style="min-height:64px" maxlength="220"></textarea></div>
+        <div class="frasi" id="anFrasi"></div>
+        <div class="comandi"><button class="bottone" type="submit">Annuncia</button><button class="bottone secondario" type="button" id="anAscolta">Ascolta qui</button></div>
+        <audio id="anAudio" preload="none"></audio>
+      </form>
+      <h3 class="titoletto">Annunci automatici</h3>
+      <form id="formAnnunciAuto">
+        <div class="campo spunta"><label for="an_attivi">Annunci automatici accesi<small>Partono all'ora giusta solo se la musica suona. «chiusura» è l'orario di chiusura della serata, preso dal sito (ora 00:30 da domenica a giovedì, venerdì 1:30, sabato 2:30); «chiusura-15» è un quarto d'ora prima (l'ultimo giro), «chiusura-30» mezz'ora prima.</small></label><input type="checkbox" id="an_attivi"></div>
+        <div id="anElenco"></div>
+        <div class="comandi"><button class="bottone secondario piccolo" type="button" id="anAggiungi">Aggiungi un annuncio</button><button class="bottone secondario piccolo" type="button" id="anPartenza">Rimetti quelli di partenza</button></div>
+        <div class="campo spunta"><label for="an_richieste">La voce annuncia le richieste dei clienti<small>Quando parte un brano chiesto da un cliente, la musica si abbassa e la voce dice per esempio «Spin vuole farvi ascoltare questa traccia», poi torna su.</small></label><input type="checkbox" id="an_richieste"></div>
+        <div class="campo"><label for="an_richieste_min">Al massimo una ogni quanti minuti<small>0 = tutte le richieste.</small></label><input type="number" id="an_richieste_min" min="0" max="120" step="1"></div>
+        <div class="campo spunta"><label for="an_sirena">Sigla prima degli annunci automatici<small>Con la voce radio la sigla musicale, col megafono fischio e sirena.</small></label><input type="checkbox" id="an_sirena"></div>
+        <div class="campo spunta"><label for="an_pausa">Metti in pausa la musica invece di abbassarla</label><input type="checkbox" id="an_pausa"></div>
+        <div class="campo"><label for="an_voce">Voce<small id="anVoceUsata"></small></label><select id="an_voce"></select></div>
+        <div class="comandi"><button class="bottone" type="submit">Salva gli annunci</button></div>
+      </form>
+      <div id="anStoria"></div>
+    </div>
+  </section>
+
+  <section data-gruppo="stasera" hidden>
+    <h2>Coda <small id="quanti"></small></h2>
+    <ul class="lista" id="coda"></ul>
+    <div class="comandi"><button class="bottone pericolo piccolo" id="svuota" type="button">Svuota la coda</button></div>
+  </section>
+
+  <section data-gruppo="musica" hidden>
+    <h2>Playlist delle richieste</h2>
+    <div class="pannello">
+      <div id="playlist"></div>
+      <form id="formPlaylist">
+        <div class="campo spunta"><label for="p_attiva">Salva in una playlist i brani chiesti dai clienti<small>Solo quelli che non sono già nella playlist principale, e solo quando suonano davvero.</small></label><input type="checkbox" id="p_attiva"></div>
+        <div class="campo largo"><label for="p_principale">Playlist principale<small>Vuoto: il jukebox usa la playlist che sta suonando. Altrimenti incolla il link della playlist dello SWIG (Condividi → Copia link).</small></label><input id="p_principale" placeholder="https://open.spotify.com/playlist/…" spellcheck="false" autocomplete="off"></div>
+        <div class="campo largo"><label for="p_richieste">Playlist delle richieste<small>Vuoto: la crea il jukebox. Incolla un link solo se vuoi usarne una tua.</small></label><input id="p_richieste" placeholder="https://open.spotify.com/playlist/…" spellcheck="false" autocomplete="off"></div>
+        <div class="comandi"><button class="bottone" type="submit">Salva le playlist</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section data-gruppo="musica" hidden>
+    <h2>Giro della playlist <small id="quantiGiro"></small></h2>
+    <div class="pannello">
+      <form id="formGiro"><div class="campo spunta"><label for="g_attivo">Il jukebox sceglie i brani della playlist (meno ripetizioni)<small>Quando non ci sono richieste, il prossimo brano lo sceglie il jukebox: ogni brano della playlist principale passa una volta prima di ripetersi (anche da una sera all'altra), niente stesso artista a pochi brani di distanza, più spazio ai brani chiesti e votati, meno a quelli che saltate. Spento: decide Spotify.</small></label><input type="checkbox" id="g_attivo"></div></form>
+      <div id="giro"></div>
+    </div>
+  </section>
+
+  <section data-gruppo="musica" hidden>
+    <h2>Bannati <small id="quantiBannati"></small></h2>
+    <div class="pannello">
+      <div id="bannati"></div>
+      <form id="formBannati">
+        <div class="campo spunta"><label for="b_artista">Banna anche gli altri brani degli stessi artisti<small>Spento: solo i brani che sono nella playlist (anche in altre versioni, remix e live). Acceso: basta un brano per bannare tutto l'artista.</small></label><input type="checkbox" id="b_artista"></div>
+        <div class="campo largo"><label for="b_frasi">Le frasi per chi chiede un bannato<small>Una per riga: il jukebox ne sceglie una a caso. {brano} e {artista} diventano il titolo e l'artista. Se lo lasci vuoto usa le frasi già pronte (le vedi in grigio).</small></label><textarea id="b_frasi" rows="8"></textarea></div>
+        <div class="campo spunta"><label for="b_ia">Banna anche i brani simili, con l'intelligenza artificiale<small>Claude guarda i brani bannati e quello che scrivi qui sotto, e decide se la richiesta è dello stesso genere. Nel dubbio lascia passare; i brani della tua playlist principale non li tocca mai. Serve una chiave dell'API di Anthropic (pochi centesimi a serata).</small></label><input type="checkbox" id="b_ia"></div>
+        <div class="campo largo"><label for="b_ia_desc">Cosa non vuoi sentire (facoltativo)<small>Per esempio: neomelodici, tarantelle, trap napoletana, reggaeton commerciale. Aiuta l'IA a capire.</small></label><textarea id="b_ia_desc" rows="2" style="min-height:64px"></textarea></div>
+        <div class="campo largo"><label for="b_ia_chiave">Chiave dell'API di Anthropic<small id="b_ia_stato">Da console.anthropic.com → API Keys. Resta solo sul Mac del locale.</small></label><input type="password" id="b_ia_chiave" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"></div>
+        <div class="campo largo"><label for="b_link">Playlist dei bannati<small>Vuoto: «SWIG · Bannati», che il jukebox crea da solo nel tuo Spotify. Incolla un link solo se vuoi usarne un'altra.</small></label><input id="b_link" placeholder="https://open.spotify.com/playlist/…" spellcheck="false" autocomplete="off"></div>
+        <div class="comandi"><button class="bottone" type="submit">Salva</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section data-gruppo="clienti" hidden>
+    <h2>Dediche <small id="quantiDediche"></small></h2>
+    <div class="pannello">
+      <div class="campo spunta"><label for="d_attive">Dediche sulle TV<small>Chi chiede un brano può aggiungere una frase corta (60 caratteri) che compare sulle TV mentre suona. Il filtro è automatico: niente link, numeri o contatti, un elenco di parolacce e bestemmie (anche scritte storte o in napoletano) e, se c'è la chiave dell'IA qui sopra, il giudizio di Claude su insulti e prese in giro. Se la dedica non passa, il brano entra in coda lo stesso. Il filtro vale anche per i nomi.</small></label><input type="checkbox" id="d_attive"></div>
+      <div id="dediche"></div>
+    </div>
+  </section>
+
+  <section data-gruppo="clienti" hidden>
+    <h2>Classifica DJ <small id="quantiDj"></small></h2>
+    <div class="pannello">
+      <form id="formDjAttiva"><div class="campo spunta"><label for="dj_attiva">Classifica DJ accesa<small>Punti a chi usa il jukebox dal telefono: brani messi in coda, voti ricevuti e dati, brani bannati. Le classifiche di stasera e di sempre sono sul sito (Musica) e sulle TV. Per comparire serve un nome DJ: unico, da 2 a 16 caratteri, con lo stesso filtro delle dediche; lo stesso nome vale per il gioco Strati.</small></label><input type="checkbox" id="dj_attiva"></div></form>
+      <div class="schede" id="schedeDj" role="group" aria-label="Quale classifica"></div>
+      <ul class="dj" id="dj"></ul>
+      <p class="titoletto" style="margin-top:18px">Quanti punti vale cosa</p>
+      <form id="formPunti"></form>
+      <h3 class="titoletto">Premi dei DJ</h3>
+      <form id="formPremi"></form>
+    </div>
+  </section>
+
+  <section data-gruppo="musica" hidden>
+    <h2>Regole</h2>
+    <p class="allarme" id="regoleRemote" hidden></p>
+    <form class="pannello" id="formRegole">
+      <div class="campo spunta"><label for="r_orario">Accetta richieste solo con lo SWIG aperto<small>Dalle 19:00 alla chiusura, con gli orari del sito. Per una serata speciale si riaprono dal sito o togliendo questa spunta.</small></label><input type="checkbox" id="r_orario"></div>
+      <div class="campo spunta"><label for="r_solo">Accetta richieste solo quando suona la musica<small>Così da fuori, a locale chiuso, non si può chiedere niente.</small></label><input type="checkbox" id="r_solo"></div>
+      <div class="campo"><label for="r_max">Brani in coda per cliente</label><input type="number" id="r_max" min="1" max="10"></div>
+      <div class="campo"><label for="r_senza">Canzoni a sera senza Google<small>Chi non è entrato con Google sul sito. 0 = nessun limite. Dediche e premi solo con Google.</small></label><input type="number" id="r_senza" min="0" max="20"></div>
+      <div class="campo"><label for="r_min">Minuti tra una richiesta e l'altra</label><input type="number" id="r_min" min="0" max="60"></div>
+      <div class="campo"><label for="r_ore">Ore prima che un brano si possa richiedere di nuovo<small>Conta anche quelli passati dalla playlist.</small></label><input type="number" id="r_ore" min="0" max="24"></div>
+      <div class="campo"><label for="r_durata">Durata massima di un brano, in minuti</label><input type="number" id="r_durata" min="2" max="30"></div>
+      <div class="campo"><label for="r_coda">Brani in coda al massimo</label><input type="number" id="r_coda" min="5" max="100"></div>
+      <div class="campo spunta"><label for="r_espliciti">Blocca i brani espliciti</label><input type="checkbox" id="r_espliciti"></div>
+      <div class="campo largo"><label for="r_nera">Lista nera<small>Artisti o parole, uno per riga. Vale per titolo, artista, album e nomi dei clienti.</small></label><textarea id="r_nera" spellcheck="false"></textarea></div>
+      <div class="campo largo"><label for="r_indirizzo">Indirizzo pubblico del jukebox<small>Quello che finisce nel QR. Lo imposta da solo il comando "pubblica".</small></label><input type="url" id="r_indirizzo" placeholder="https://…ts.net" spellcheck="false"></div>
+      <div class="comandi"><button class="bottone" type="submit">Salva le regole</button></div>
+    </form>
+  </section>
+
+  <section data-gruppo="sistema" hidden>
+    <h2>Statistiche delle serate</h2>
+    <div class="pannello" id="statistiche"></div>
+  </section>
+
+  <section data-gruppo="stasera" hidden>
+    <h2>Passati nelle ultime ore</h2>
+    <ul class="lista" id="passati"></ul>
+  </section>
+
+  <section data-gruppo="sistema" hidden>
+    <h2>Aggiornamenti</h2>
+    <div class="pannello" id="aggiornamenti"></div>
+  </section>
+
+  <p class="muto" id="versione"></p>
+</div>
+
+<div class="avviso" id="avviso" role="status"></div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var stato = null, timerAvviso = null, regoleCaricate = false, conferma = null;
+
+  function el(tag, attr, figli) {
+    var n = document.createElement(tag);
+    for (var k in (attr || {})) {
+      if (attr[k] == null || attr[k] === false) continue;
+      if (k === "testo") n.textContent = attr[k];
+      else if (k === "classe") n.className = attr[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attr[k]);
+      else n.setAttribute(k, attr[k]);
+    }
+    (figli || []).forEach(function (f) { if (f != null) n.appendChild(typeof f === "string" ? document.createTextNode(f) : f); });
+    return n;
+  }
+  function api(percorso, corpo) {
+    var opz = corpo ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) } : { cache: "no-store" };
+    return fetch(percorso, opz).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (d) {
+        if (r.status === 401) { mostraEntra(); throw new Error(d.errore || "Serve il codice"); }
+        if (!r.ok) throw new Error(d.errore || "Qualcosa non ha funzionato");
+        return d;
+      });
+    }, function () { throw new Error("Il jukebox non risponde: il Mac del locale è acceso?"); });
+  }
+  function avviso(t, errore) {
+    var a = $("avviso"); a.textContent = t; a.className = "avviso visibile" + (errore ? " errore" : "");
+    clearTimeout(timerAvviso); timerAvviso = setTimeout(function () { a.className = "avviso"; }, 3600);
+  }
+  function artisti(a) { return (a || []).join(", "); }
+
+  function mostraEntra() { $("vistaGestione").hidden = true; $("vistaEntra").hidden = false; $("codice").focus(); }
+  function mostraGestione() { $("vistaEntra").hidden = true; $("vistaGestione").hidden = false; }
+
+  $("formEntra").addEventListener("submit", function (e) {
+    e.preventDefault();
+    $("erroreEntra").textContent = "";
+    api("/api/gestione/entra", { codice: $("codice").value }).then(function () { $("codice").value = ""; aggiorna(); })
+      .catch(function (err) { $("erroreEntra").textContent = err.message; });
+  });
+  $("esci").addEventListener("click", function () { api("/api/gestione/esci", {}).then(mostraEntra); });
+
+  function dueTocchi(testo, conferma, fai) {
+    var timer = null;
+    return function () {
+      var b = this;
+      if (timer) { clearTimeout(timer); timer = null; b.textContent = testo; fai(); return; }
+      b.textContent = conferma;
+      timer = setTimeout(function () { timer = null; b.textContent = testo; }, 4000);
+    };
+  }
+
+  function azione(nome, rid) {
+    return api("/api/gestione/azione", { azione: nome, richiesta: rid || null })
+      .then(function (d) { avviso(d.messaggio); aggiorna(); })
+      .catch(function (e) { avviso(e.message, true); aggiorna(); });
+  }
+
+  function disegnaAdesso() {
+    var box = $("adesso"); box.textContent = "";
+    var locale = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+    if (!stato.client_id) {
+      box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "punto" }), el("b", { testo: "Manca il Client ID di Spotify" })]));
+      box.appendChild(el("p", { classe: "muto", testo: "Rilancia l'installazione sul Mac del locale e incolla il Client ID quando te lo chiede." }));
+      return;
+    }
+    if (!stato.collegato) {
+      box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "punto" }), el("b", { testo: "Spotify non è collegato" })]));
+      if (locale) box.appendChild(el("div", { classe: "comandi" }, [el("a", { classe: "bottone", href: "/gestione/collega", testo: "Collega Spotify" })]));
+      else box.appendChild(el("p", { classe: "muto", testo: "Si collega dal Mac del locale: apri http://127.0.0.1:8765/gestione e premi Collega Spotify." }));
+      return;
+    }
+    var aperto = stato.regole_complete.richieste_aperte;
+    var testo = stato.dispositivo ? "Collegato a Spotify, suona su " + stato.dispositivo : "Collegato a Spotify, ma nessun dispositivo sta suonando";
+    box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "punto" + (stato.dispositivo ? " ok" : "") }), el("span", { testo: testo })]));
+    box.appendChild(el("div", { classe: "riga-stato muto", style: "margin-top:6px" }, [
+      el("span", { testo: stato.aperto ? "Le richieste sono aperte." : (stato.motivo_chiuso || "Richieste chiuse.") })]));
+    var a = stato.adesso;
+    if (a) box.appendChild(el("div", { classe: "ora" }, [
+      a.img ? el("img", { src: a.img, alt: "" }) : el("span", { classe: "copertina" }),
+      el("div", null, [el("div", { classe: "t", testo: a.nome }), el("div", { classe: "a", testo: artisti(a.artisti) + (a.richiesto ? (a.chi ? ", chiesto da " + a.chi : ", richiesto da un cliente") : ", dalla playlist") })])
+    ]));
+    if (stato.errore_player) box.appendChild(el("div", { classe: "allarme", testo: stato.errore_player }));
+    var sb = stato.sblocco, st = stato.statistiche || [], blocchi = st.length ? (st[st.length - 1].sblocchi || 0) : 0;
+    if (sb && !sb.ok) box.appendChild(el("div", { classe: "allarme", testo: sb.errore }));
+    else if (sb) box.appendChild(el("p", { classe: "muto", style: "margin:10px 0 0", testo: "Alle " + sb.ora + " Spotify si era bloccato su «" + sb.brano + "»: " +
+      (sb.cosa === "fatto ripartire" ? "l'ho fatto ripartire" : "sono passato al brano dopo") + (blocchi > 1 ? " (" + blocchi + " volte stasera)." : ".") }));
+    box.appendChild(el("div", { classe: "comandi" }, [
+      el("button", { classe: "bottone secondario", type: "button", testo: "Salta brano", onclick: function () { azione("salta"); } }),
+      a ? el("button", { classe: "bottone pericolo", type: "button", testo: "Banna e salta", onclick: dueTocchi("Banna e salta", "Tocca di nuovo per bannarlo", function () { azione("banna_adesso"); }) }) : null,
+      el("button", { classe: aperto ? "bottone pericolo" : "bottone", type: "button", testo: aperto ? "Chiudi le richieste" : "Apri le richieste",
+        onclick: function () { azione(aperto ? "chiudi" : "apri"); } })
+    ]));
+  }
+
+  function disegnaCoda() {
+    var ul = $("coda"); ul.textContent = "";
+    $("svuota").hidden = !stato.coda.some(function (r) { return r.stato === "attesa"; });
+    $("quanti").textContent = stato.coda.length ? stato.coda.length + (stato.coda.length === 1 ? " brano" : " brani") : "";
+    if (!stato.coda.length) { ul.appendChild(el("li", { classe: "muto", style: "padding:10px 0", testo: "Nessuna richiesta: suona la playlist." })); return; }
+    stato.coda.forEach(function (r) {
+      var titolo = el("div", { classe: "t" }, [r.nome,
+        r.stato === "inviato" ? el("span", { classe: "etichetta", testo: "Già su Spotify" }) : (r.in_cima ? el("span", { classe: "etichetta", testo: "Per primo" }) : null)]);
+      var dettagli = artisti(r.artisti) + ". " + (r.chi ? "Chiesto da " + r.chi : "Senza nome") + " alle " + r.creato + ".";
+      var azioni = [];
+      if (r.stato === "attesa") {
+        azioni.push(el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Per primo", onclick: function () { azione("in_cima", r.id); } }));
+        azioni.push(el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Suona ora", onclick: function () { azione("suona_ora", r.id); } }));
+      }
+      azioni.push(el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Togli", onclick: function () { azione("rimuovi", r.id); } }));
+      azioni.push(el("button", { classe: "bottone pericolo piccolo", type: "button", testo: "Banna", onclick: dueTocchi("Banna", "Tocca per bannarlo", function () { azione("banna", r.id); }) }));
+      ul.appendChild(el("li", { classe: "voce" }, [
+        r.img_piccola || r.img ? el("img", { src: r.img_piccola || r.img, alt: "" }) : el("span", { classe: "copertina" }),
+        el("div", null, [titolo, el("div", { classe: "a", testo: dettagli })]),
+        el("span", { classe: "voti", testo: r.voti + (r.voti === 1 ? " voto" : " voti") }),
+        el("div", { classe: "azioni" }, azioni)
+      ]));
+    });
+  }
+
+  function disegnaPassati() {
+    var ul = $("passati"); ul.textContent = "";
+    if (!stato.passati.length) { ul.appendChild(el("li", { classe: "muto", testo: "Ancora niente." })); return; }
+    stato.passati.forEach(function (p) {
+      ul.appendChild(el("li", { classe: "passato" }, [
+        el("span", { classe: "ora-p", testo: p.ora }),
+        el("span", null, [el("b", { testo: p.nome }), " " + artisti(p.artisti) + " ",
+          p.richiesta ? el("span", { classe: "chi", testo: p.chi ? "per " + p.chi : "richiesto" }) : null])
+      ]));
+    });
+  }
+
+  var playlistCaricata = false;
+  function disegnaPlaylist() {
+    var p = stato.playlist, box = $("playlist");
+    if (!p) return;
+    box.textContent = "";
+    var locale = location.hostname === "127.0.0.1" || location.hostname === "localhost";
+    function link(x, vuoto) { return x && x.link ? el("a", { href: x.link, target: "_blank", rel: "noopener", testo: x.nome || "apri in Spotify" }) : el("span", { classe: "muto", testo: vuoto }); }
+    if (p.ricollega) {
+      box.appendChild(el("div", { classe: "allarme", testo: "Per la playlist serve un permesso in più da Spotify: ricollegalo." }));
+      if (locale) box.appendChild(el("div", { classe: "comandi", style: "margin:0 0 14px" }, [el("a", { classe: "bottone", href: "/gestione/collega", testo: "Ricollega Spotify" })]));
+      else box.appendChild(el("p", { classe: "muto", testo: "Si fa dal Mac del jukebox: apri http://127.0.0.1:8765/gestione e premi Ricollega Spotify." }));
+    }
+    box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { testo: "Principale: " }),
+      link(p.principale, "non ancora nota, fai suonare la playlist dello SWIG"),
+      p.principale && p.principale.id ? el("span", { classe: "muto", testo: p.principale.a_mano ? "(scelta a mano)" : "(quella che suona)" }) : null]));
+    box.appendChild(el("div", { classe: "riga-stato", style: "margin-top:6px" }, [el("span", { testo: "Richieste: " }),
+      link(p.richieste, "la crea il jukebox al primo brano"),
+      el("span", { classe: "muto", testo: p.aggiunti + (p.aggiunti === 1 ? " brano aggiunto" : " brani aggiunti") })]));
+    if (p.ultimo) box.appendChild(el("p", { classe: "muto", style: "margin:6px 0 0", testo: "Ultimo aggiunto alle " + p.ultimo.ora + ": " + p.ultimo.nome + ", " + artisti(p.ultimo.artisti) + "." }));
+    if (p.in_attesa) box.appendChild(el("p", { classe: "muto", style: "margin:6px 0 0", testo: p.in_attesa + (p.in_attesa === 1 ? " brano da sistemare" : " brani da sistemare") + " nella playlist." }));
+    if (p.errore && !p.ricollega) box.appendChild(el("div", { classe: "allarme", testo: p.errore }));
+    if (!playlistCaricata) {
+      $("p_attiva").checked = p.attiva;
+      $("p_principale").value = p.principale && p.principale.a_mano ? p.principale.link : "";
+      $("p_richieste").value = "";
+      playlistCaricata = true;
+    }
+  }
+  $("p_attiva").addEventListener("change", function () {
+    api("/api/gestione/playlist", { attiva: this.checked }).then(function (d) { avviso(d.messaggio); aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+  $("formPlaylist").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var corpo = { principale: $("p_principale").value };
+    if ($("p_richieste").value.trim()) corpo.richieste = $("p_richieste").value;
+    api("/api/gestione/playlist", corpo).then(function (d) { avviso(d.messaggio); playlistCaricata = false; aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  var bannatiCaricati = false;
+  function disegnaBannati() {
+    var p = stato.playlist, b = p && p.bannati, box = $("bannati");
+    if (!b) return;
+    box.textContent = "";
+    $("quantiBannati").textContent = b.n ? b.n + (b.n === 1 ? " brano" : " brani") : "";
+    box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "timbro", testo: "BANNATO" }),
+      b.link ? el("a", { href: b.link, target: "_blank", rel: "noopener", testo: b.nome }) : el("span", { classe: "muto", testo: "la playlist la crea il jukebox tra pochi secondi" }),
+      el("span", { classe: "muto", testo: (b.n === 1 ? "1 brano" : b.n + " brani") + (b.letta ? ", riletta alle " + b.letta : "") }),
+      el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Rileggi adesso", onclick: function () {
+        api("/api/gestione/playlist", { rileggi_bannati: true }).then(function (d) { avviso(d.messaggio); setTimeout(aggiorna, 2500); })
+          .catch(function (err) { avviso(err.message, true); });
+      } })]));
+    if (b.errore && !p.ricollega) box.appendChild(el("div", { classe: "allarme", testo: b.errore }));
+    box.appendChild(el("ol", { classe: "come" }, [
+      el("li", { testo: "In Spotify, sul brano che non vuoi: ··· → Aggiungi alla playlist → " + b.nome + "." }),
+      el("li", { testo: "Entro un minuto e mezzo il jukebox lo sa. Vale per tutte le versioni di quel brano: remix, live, «2.0» e anche cantato da altri (per i titoli di almeno 5 lettere)." }),
+      el("li", { testo: "Chi lo cerca lo vede normale, ma quando lo chiede si prende una battuta." }),
+      el("li", { testo: "Dalla coda qui sopra c'è il tasto Banna; su quello che suona, Banna e salta." }),
+      el("li", { testo: "Per perdonare un brano, toglilo dalla playlist in Spotify." })
+    ]));
+    var tutte = stato.statistiche || [], oggi = tutte[tutte.length - 1];
+    if (oggi && oggi.bannati) box.appendChild(el("p", { classe: "muto", style: "margin:10px 0 0", testo: "Tentativi bannati (" + oggi.serata.split("-").reverse().slice(0, 2).join("/") + "): " + oggi.bannati +
+      (oggi.brani_bannati && oggi.brani_bannati.length ? ". Il più insistente: " + oggi.brani_bannati[0].nome + " (" + oggi.brani_bannati[0].n + ")." : ".") }));
+    var ia = stato.ia || {};
+    $("b_ia_stato").textContent = ia.chiave ? "Chiave impostata (finisce con " + ia.chiave_fine + "). Per cambiarla incollane un'altra." : "Da console.anthropic.com → API Keys. Resta solo sul Mac del locale.";
+    if (ia.chiave && !$("b_ia_cancella")) $("b_ia_stato").parentNode.appendChild(el("button", { id: "b_ia_cancella", classe: "bottone secondario piccolo", type: "button", style: "margin-top:8px", testo: "Cancella la chiave",
+      onclick: function () { api("/api/gestione/regole", { chiave_ia_cancella: true }).then(function () { avviso("Chiave cancellata"); var b = $("b_ia_cancella"); if (b) b.remove(); aggiorna(); }).catch(function (err) { avviso(err.message, true); }); } }));
+    if (ia.errore) box.appendChild(el("div", { classe: "allarme", testo: "IA: " + ia.errore }));
+    if (ia.decisioni && ia.decisioni.length) {
+      box.appendChild(el("p", { classe: "titoletto", testo: "Le ultime decisioni dell'IA" }));
+      box.appendChild(el("ul", { classe: "decisioni" }, ia.decisioni.map(function (x) {
+        return el("li", null, [el("span", { classe: "muto", testo: x.ora }),
+          el("span", null, [el("b", { testo: x.nome }), " " + artisti(x.artisti) + " · ",
+            el("span", { classe: x.simile && !x.perdonato ? "si" : "no", testo: x.perdonato ? "perdonato" : (x.simile ? "bannato: " : "ok: ") + (x.perdonato ? "" : x.motivo) })]),
+          x.simile && !x.perdonato ? el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Perdona", onclick: function () { azione("perdona_ia", x.uri); } }) : el("span")]);
+      })));
+    }
+    if (!bannatiCaricati) {
+      var r = stato.regole_complete;
+      $("b_ia").checked = !!r.ia_simili;
+      $("b_ia_desc").value = r.ia_descrizione || "";
+      $("b_artista").checked = !!r.bannati_artista;
+      $("b_frasi").value = (r.frasi_bannati || []).join("\n");
+      $("b_frasi").placeholder = (stato.frasi_predefinite || []).join("\n");
+      $("b_link").value = b.id && b.nome !== "SWIG · Bannati" && b.link ? b.link : "";
+      bannatiCaricati = true;
+    }
+  }
+  /* dediche (1.9): accese o spente, e le ultime con il giudizio del filtro; «Togli» le leva dalla TV */
+  function disegnaDediche() {
+    var box = $("dediche"), l = stato.dediche || [], r = stato.regole_complete || {};
+    if (document.activeElement !== $("d_attive")) $("d_attive").checked = r.dediche !== false;
+    var ok = l.filter(function (x) { return x.ok; }).length;
+    $("quantiDediche").textContent = l.length ? "· " + ok + " in TV, " + (l.length - ok) + " fermate" : "";
+    box.textContent = "";
+    var ia = stato.ia || {};
+    box.appendChild(el("p", { classe: "muto", style: "margin:8px 0 0", testo: ia.chiave ? "Filtro: regole, elenco di parole e IA." : "Filtro: regole ed elenco di parole. Con la chiave dell'IA (nella sezione Bannati) controlla anche insulti e prese in giro." }));
+    if (!l.length) { box.appendChild(el("p", { classe: "muto", testo: "Ancora nessuna dedica stasera." })); return; }
+    box.appendChild(el("ul", { classe: "decisioni" }, l.map(function (x) {
+      return el("li", null, [el("span", { classe: "muto", testo: x.ora }),
+        el("span", null, [el("b", { testo: "«" + x.testo + "»" }), " " + (x.chi ? "da " + x.chi + " · " : "") + x.nome + " · ",
+          el("span", { classe: x.ok ? "no" : "si", testo: x.ok ? "in TV" : "fermata: " + x.motivo })]),
+        x.ok ? el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Togli", onclick: function () { azione("togli_dedica", x.richiesta); } }) : el("span")]);
+    })));
+  }
+  /* aggiornamenti (1.9): il jukebox controlla il sito ogni 30 minuti; si aggiorna solo con «Aggiorna» (doppio tocco).
+     Dalla 1.20 anche da GitHub, con la chiave: lì la mattina si aggiorna da solo.
+     Se la versione nuova non parte, il guardiano rimette da solo quella di prima. */
+  var chiaveAgg = "", riavvio = 0;
+  function disegnaAggiornamenti() {
+    var a = stato.aggiornamento || {}, box = $("aggiornamenti");
+    if (riavvio && a.versione === riavvio && a.in_corso) return; /* il vecchio jukebox sta per riavviarsi */
+    riavvio = 0;
+    /* 1.16: pallino verde su «Sistema» quando c'è un aggiornamento da installare */
+    var bs = document.querySelector('#menu button[data-gruppo="sistema"]');
+    if (bs && !!a.disponibile !== !!bs.querySelector(".punto")) { if (a.disponibile) bs.appendChild(el("span", { classe: "punto" })); else bs.textContent = "Sistema"; }
+    var k = JSON.stringify(a);
+    if (k === chiaveAgg) return;
+    chiaveAgg = k; box.textContent = "";
+    if (a.esito) box.appendChild(el("p", { classe: a.esito.ok ? "muto" : "allarme", style: "margin:0 0 10px",
+      testo: a.esito.ok ? "Aggiornato alla " + a.esito.a + " il " + a.esito.ora + "." : "L'aggiornamento alla " + a.esito.a + " non è riuscito (" + a.esito.ora + "): " + a.esito.motivo + "." }));
+    box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "punto ok" }),
+      el("b", { testo: "Versione " + a.versione + (a.disponibile ? " · è uscita la " + a.disponibile.versione : " · è l'ultima") })]));
+    if (a.disponibile && a.disponibile.note) box.appendChild(el("p", { style: "margin:8px 0 0", testo: a.disponibile.note }));
+    if (a.errore) box.appendChild(el("p", { classe: "muto", testo: "Ultimo controllo non riuscito: " + a.errore }));
+    var b = [];
+    if (a.disponibile) b.push(el("button", { classe: "bottone", type: "button", testo: "Aggiorna alla " + a.disponibile.versione,
+      onclick: dueTocchi("Aggiorna alla " + a.disponibile.versione, "Tocca di nuovo per aggiornare", function () { fai("aggiorna", a.versione); }) }));
+    b.push(el("button", { classe: "bottone secondario", type: "button", testo: "Controlla adesso", onclick: function () { azione("controlla_aggiornamenti"); } }));
+    if (a.precedente) b.push(el("button", { classe: "bottone secondario", type: "button", testo: "Torna alla " + a.precedente,
+      onclick: dueTocchi("Torna alla " + a.precedente, "Tocca di nuovo per tornare alla " + a.precedente, function () { fai("ripristina", a.versione); }) }));
+    box.appendChild(el("div", { classe: "comandi" }, b));
+    box.appendChild(el("p", { classe: "muto", style: "margin:8px 0 0", testo: "Il jukebox controlla da solo ogni 30 minuti" + (a.letto ? " (ultimo controllo alle " + a.letto + ")" : "") +
+      (a.github ? ", da GitHub; la mattina (" + a.ore_auto + ") senza musica si aggiorna da solo" : "") +
+      ". Durante l'aggiornamento si riavvia per circa 20 secondi: la musica non si ferma e la coda resta. Se la versione nuova non parte, torna da solo quella di prima." }));
+    /* 1.20: chiave di GitHub (sola lettura) per gli aggiornamenti da spin22-hub/swig-jukebox */
+    if (a.github) {
+      box.appendChild(el("div", { classe: "comandi", style: "margin-top:10px" }, [el("span", { classe: "muto", testo: "Chiave di GitHub salvata" }),
+        el("button", { classe: "bottone secondario", type: "button", testo: "Togli la chiave",
+          onclick: dueTocchi("Togli la chiave", "Tocca di nuovo: senza chiave niente aggiornamenti da GitHub", function () {
+            api("/api/gestione/regole", { github_token_cancella: true }).then(function () { avviso("Chiave di GitHub tolta"); chiaveAgg = ""; aggiorna(); }).catch(function (e) { avviso(e.message, true); }); }) })]));
+    } else {
+      var gk = el("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "github_pat_…", id: "gh_chiave" });
+      box.appendChild(el("label", { style: "display:block;margin-top:12px", testo: "Chiave di GitHub (sola lettura) per gli aggiornamenti automatici" }));
+      box.appendChild(el("div", { classe: "comandi" }, [gk, el("button", { classe: "bottone", type: "button", testo: "Salva la chiave", onclick: function () {
+        api("/api/gestione/regole", { github_token: gk.value }).then(function () { avviso("Chiave salvata: controllo GitHub…"); chiaveAgg = ""; azione("controlla_aggiornamenti"); }).catch(function (e) { avviso(e.message, true); });
+      } })]));
+    }
+    function fai(nome, da) {
+      api("/api/gestione/azione", { azione: nome }).then(function (d) {
+        avviso(d.messaggio); riavvio = da; chiaveAgg = "";
+        box.textContent = "";
+        box.appendChild(el("div", { classe: "riga-stato" }, [el("span", { classe: "punto" }), el("b", { testo: "Riavvio in corso…" })]));
+        box.appendChild(el("p", { classe: "muto", testo: "Questa pagina si aggiorna da sola quando il jukebox torna (circa 20 secondi)." }));
+      }).catch(function (e) { avviso(e.message, true); aggiorna(); });
+    }
+  }
+  $("d_attive").addEventListener("change", function () {
+    api("/api/gestione/regole", { dediche: this.checked }).then(function () { avviso($("d_attive").checked ? "Dediche accese" : "Dediche spente"); aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+  $("formBannati").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var regole = { bannati_artista: $("b_artista").checked, frasi_bannati: $("b_frasi").value, ia_simili: $("b_ia").checked, ia_descrizione: $("b_ia_desc").value };
+    if ($("b_ia_chiave").value.trim()) regole.chiave_ia = $("b_ia_chiave").value.trim();
+    if (regole.ia_simili && !regole.chiave_ia && !(stato.ia && stato.ia.chiave)) { avviso("Per l'IA serve la chiave dell'API di Anthropic", true); return; }
+    api("/api/gestione/regole", regole)
+      .then(function () { return api("/api/gestione/playlist", { bannati: $("b_link").value }); })
+      .then(function (d) { avviso("Bannati salvati"); $("b_ia_chiave").value = ""; bannatiCaricati = false; aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  /* classifica DJ (1.10): stasera, di sempre, esclusi. «Escludi» toglie un DJ dalla classifica (i punti restano);
+     «Togli il nome» lo lascia senza nome e nessuno potrà più usare quel nome. */
+  var vistaDj = "stasera", puntiCaricati = false;
+  var VOCI_DJ = [
+    ["richiesta", "Brano messo in coda"],
+    ["voto_ricevuto", "Voto ricevuto da un altro telefono", "Anche quando un altro chiede lo stesso brano già in coda. Contano al massimo 6 voti per brano e 3 a serata dallo stesso telefono."],
+    ["voto_dato", "Voto dato al brano di un altro", "Contano al massimo 10 voti a serata."],
+    ["bannato", "Chiede un brano bannato"],
+    ["bannato_ia", "Brano fermato dall'IA per somiglianza", "Più leggero: l'IA può sbagliare."],
+    ["bannato_da_te", "Brano che banni tu dalla coda o con «Banna e salta»", "In più si annullano i punti di quel brano. Se togli un brano dalla coda senza bannarlo, o il cliente lo ritira, si annullano solo i suoi punti. «Salta» non toglie punti."],
+    ["dedica_rifiutata", "Dedica fermata dal filtro"]
+  ];
+  function segno(n) { return (n > 0 ? "+" : "") + n; }
+  function disegnaDj() {
+    var g = stato.dj;
+    if (!g) return;
+    if (document.activeElement !== $("dj_attiva")) $("dj_attiva").checked = !!g.attiva;
+    $("quantiDj").textContent = g.stasera.length ? "· " + g.stasera.length + (g.stasera.length === 1 ? " DJ stasera" : " DJ stasera") : "";
+    var schede = $("schedeDj"); schede.textContent = "";
+    [["stasera", "Stasera"], ["sempre", "Di sempre"], ["esclusi", "Esclusi (" + g.esclusi.length + ")"]].forEach(function (v) {
+      schede.appendChild(el("button", { type: "button", "aria-pressed": vistaDj === v[0] ? "true" : "false", testo: v[1],
+        onclick: function () { vistaDj = v[0]; disegnaDj(); } }));
+    });
+    var ul = $("dj"); ul.textContent = "";
+    if (vistaDj === "esclusi") {
+      if (!g.esclusi.length) ul.appendChild(el("li", { classe: "muto", style: "display:block", testo: "Nessun DJ escluso." }));
+      g.esclusi.forEach(function (x) {
+        ul.appendChild(el("li", null, [el("span", { classe: "pos", testo: "–" }), el("span", { classe: "nome", testo: x.nome || "(senza nome)" }),
+          el("span", { classe: "punti", testo: segno(x.totale) }),
+          el("div", { classe: "azioni" }, [el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Riammetti", onclick: function () { azione("dj_riammetti", x.id); } })])]));
+      });
+    } else {
+      var l = g[vistaDj] || [];
+      if (!l.length) ul.appendChild(el("li", { classe: "muto", style: "display:block", testo: vistaDj === "stasera" ? "Stasera ancora nessun DJ con un nome." : "Ancora nessun DJ con un nome." }));
+      l.forEach(function (x) {
+        var storia = (x.storia || []).map(function (h) { return [h.ora + " ", el("b", { testo: segno(h.punti) }), " " + h.motivo + (h.brano ? " · " + h.brano : ""), el("br")]; });
+        ul.appendChild(el("li", null, [el("span", { classe: "pos", testo: x.pos + "." }), el("span", { classe: "nome", testo: x.nome }),
+          el("span", { classe: "punti", testo: segno(x.punti) + (vistaDj === "stasera" ? " · " + segno(x.totale) + " in tutto" : "") }),
+          el("div", { classe: "storia" }, [].concat.apply([], storia)),
+          el("div", { classe: "azioni" }, [
+            el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Escludi", onclick: dueTocchi("Escludi", "Tocca di nuovo per escluderlo", function () { azione("dj_escludi", x.id); }) }),
+            el("button", { classe: "bottone pericolo piccolo", type: "button", testo: "Togli il nome", onclick: dueTocchi("Togli il nome", "Tocca di nuovo: nessuno potrà più usarlo", function () { azione("dj_togli_nome", x.id); }) })
+          ])]));
+      });
+    }
+    if (!puntiCaricati && document.activeElement && document.activeElement.form !== $("formPunti")) {
+      var f = $("formPunti"); f.textContent = "";
+      VOCI_DJ.forEach(function (v) {
+        f.appendChild(el("div", { classe: "campo" }, [el("label", { "for": "dj_" + v[0] }, [v[1], v[2] ? el("small", { testo: v[2] }) : null]),
+          el("input", { type: "number", id: "dj_" + v[0], min: "-100", max: "100", step: "1", value: String(g.punti[v[0]]) })]));
+      });
+      f.appendChild(el("div", { classe: "comandi" }, [el("button", { classe: "bottone", type: "submit", testo: "Salva i punti" }),
+        el("button", { classe: "bottone secondario", type: "button", testo: "Rimetti quelli di partenza", onclick: function () {
+          VOCI_DJ.forEach(function (v) { $("dj_" + v[0]).value = String(g.predefiniti[v[0]]); });
+        } })]));
+      f.appendChild(el("p", { classe: "muto", style: "margin:8px 0 0", testo: "I punti già dati restano: i valori nuovi valgono da adesso." }));
+      puntiCaricati = true;
+    }
+  }
+  $("formPunti").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var p = {};
+    VOCI_DJ.forEach(function (v) { p[v[0]] = parseInt($("dj_" + v[0]).value, 10) || 0; });
+    api("/api/gestione/regole", { punti_dj: p }).then(function () { avviso("Punti salvati"); puntiCaricati = false; aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+  $("dj_attiva").addEventListener("change", function () {
+    api("/api/gestione/regole", { classifica_dj: this.checked }).then(function () { avviso($("dj_attiva").checked ? "Classifica DJ accesa" : "Classifica DJ spenta: i punti non si contano più"); aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  /* ---------- 1.11: annunci (la sezione Apertura è sparita nella 1.16: gli orari vanno al gestionale da soli) ---------- */
+  var annunciCaricati = false, premiCaricati = false, bozzaAnnunci = null;
+  var GIORNI = ["L", "M", "M", "G", "V", "S", "D"];
+  function disegnaAperture() {
+    var e = stato.aperture && stato.aperture.errore;
+    $("erroreAperture").textContent = e ? "Orari di apertura al gestionale: " + e : "";
+    $("erroreAperture").classList.toggle("vuoto", !e);
+    if (gruppo === "sistema") $("erroreAperture").hidden = !e;
+  }
+
+  /* ---------- 1.16: menù ---------- */
+  var GRUPPI = ["stasera", "musica", "radio", "clienti", "sistema"], gruppo = "stasera";
+  function mostraGruppo(g) {
+    if (GRUPPI.indexOf(g) < 0) g = "stasera";
+    gruppo = g;
+    try { localStorage.setItem("jb_gruppo", g); } catch (e) {}
+    Array.prototype.forEach.call(document.querySelectorAll("[data-gruppo]"), function (n) {
+      if (n.tagName === "BUTTON") { if (n.getAttribute("data-gruppo") === g) n.setAttribute("aria-current", "page"); else n.removeAttribute("aria-current"); }
+      else n.hidden = n.getAttribute("data-gruppo") !== g || n.classList.contains("vuoto");
+    });
+  }
+  $("menu").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-gruppo]");
+    if (b) { mostraGruppo(b.getAttribute("data-gruppo")); window.scrollTo(0, 0); }
+  });
+  (function () {
+    var h = (location.hash || "").slice(1), g = null;
+    try { g = localStorage.getItem("jb_gruppo"); } catch (e) {}
+    mostraGruppo(GRUPPI.indexOf(h) >= 0 ? h : g);
+  })();
+
+  /* ---------- 1.11: annunci col megafono ---------- */
+  function disegnaAnnunci() {
+    var a = stato.annunci;
+    if (!a) return;
+    var fatti = a.elenco.filter(function (x) { return x.fatto; }).length;
+    $("quantiAnnunci").textContent = a.attivi ? "· " + fatti + " di " + a.elenco.length + " fatti stasera" : "· automatici spenti";
+    var av = $("annunciAvviso"), msg = a.avviso || (!a.voci.length ? "Sul Mac non c'è una voce italiana: aggiungila in Preferenze di Sistema › Accessibilità › Contenuto letto ad alta voce › Voce del sistema › Personalizza (Luca o Alice)." : "");
+    av.hidden = !msg; av.textContent = msg;
+    var fr = $("anFrasi");
+    if (!fr.childNodes.length) a.frasi.forEach(function (f) { fr.appendChild(el("button", { type: "button", testo: f, onclick: function () { $("an_testo").value = f; $("an_testo").focus(); } })); });
+    if (!annunciCaricati && !$("formAnnunciAuto").contains(document.activeElement)) {
+      bozzaAnnunci = a.elenco.map(function (x) { return { id: x.id, quando: x.quando, giorni: x.giorni, testo: x.testo, attivo: x.attivo !== false, ora: x.ora, fatto: x.fatto }; });
+      $("an_attivi").checked = a.attivi; $("an_sirena").checked = a.sirena; $("an_pausa").checked = a.modo === "pausa";
+      $("an_richieste").checked = !!a.richieste; $("an_richieste_min").value = String(a.richieste_minuti || 0);
+      var sel = $("an_voce"); sel.textContent = "";
+      sel.appendChild(el("option", { value: "", testo: "Automatica" }));
+      sel.appendChild(el("option", { value: "__sistema__", testo: "Voce di sistema del Mac (anche Siri)" }));
+      (a.neurali || []).forEach(function (v) { sel.appendChild(el("option", { value: v.id, testo: v.nome + " · voce da speaker" })); });
+      a.voci.forEach(function (v) { sel.appendChild(el("option", { value: v, testo: v })); });
+      sel.value = a.voce || "";
+      disegnaElencoAnnunci();
+      annunciCaricati = true;
+    }
+    var nn = (a.neurali || []).filter(function (v) { return v.id === a.voce_usata; })[0];
+    $("anVoceUsata").textContent = a.voce_usata === "__sistema__" ? "Adesso parla la voce di sistema del Mac." : nn ? "Adesso parla " + nn.nome + ", voce da speaker." : a.voce_usata ? "Adesso parla " + a.voce_usata + "." : "";
+    var st = $("anStoria"); st.textContent = "";
+    if (a.storia.length || a.in_attesa) {
+      st.appendChild(el("h3", { classe: "titoletto", testo: "Ultimi annunci" }));
+      st.appendChild(el("ul", { classe: "piccola-lista" }, a.storia.map(function (x) {
+        return el("li", null, [el("span", null, [x.ora + " · " + x.testo, el("br"), el("span", { classe: "a", testo: x.origine.indexOf("radio") === 0 ? x.origine : x.origine === "a mano" ? "a mano" : x.origine === "richiesta" ? "richiesta di un cliente" : x.origine === "salto" ? "premio «Salta il brano»" : "automatico (" + x.origine + ")" })]),
+          el("span", { classe: x.ok ? "muto" : "si", style: x.ok ? "" : "color:#ffb0b2;font-weight:700", testo: x.ok ? "✓" : (x.errore || "non riuscito") })]);
+      }).concat(a.in_attesa ? [el("li", null, [el("span", { classe: "a", testo: "In arrivo: " + a.in_attesa }), el("span")])] : [])));
+    }
+  }
+  function disegnaElencoAnnunci() {
+    var box = $("anElenco"); box.textContent = "";
+    bozzaAnnunci.forEach(function (x, i) {
+      var giorni = el("div", { classe: "giorni" }, GIORNI.map(function (g, k) {
+        var n = String(k + 1);
+        return el("button", { type: "button", "aria-pressed": x.giorni.indexOf(n) >= 0 ? "true" : "false", testo: g, title: ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"][k],
+          onclick: function () { x.giorni = x.giorni.indexOf(n) >= 0 ? x.giorni.replace(n, "") : (x.giorni + n).split("").sort().join(""); this.setAttribute("aria-pressed", x.giorni.indexOf(n) >= 0 ? "true" : "false"); } });
+      }).concat([el("span", { classe: "fatto", testo: x.ora ? "stasera alle " + x.ora + (x.fatto ? " · fatto" : "") : "" })]));
+      box.appendChild(el("div", { classe: "annuncio-riga" }, [
+        el("input", { type: "text", value: x.quando, "aria-label": "Quando", placeholder: "20:15", oninput: function () { x.quando = this.value; } }),
+        el("label", { style: "display:flex;gap:8px;align-items:center" }, [el("input", { type: "checkbox", checked: x.attivo ? "checked" : null, onchange: function () { x.attivo = this.checked; } }), "Acceso"]),
+        el("button", { classe: "bottone pericolo piccolo", type: "button", testo: "Togli", onclick: function () { bozzaAnnunci.splice(i, 1); disegnaElencoAnnunci(); } }),
+        el("input", { type: "text", classe: "testo-a", value: x.testo, maxlength: "220", "aria-label": "Testo", oninput: function () { x.testo = this.value; } }),
+        giorni]));
+    });
+    if (!bozzaAnnunci.length) box.appendChild(el("p", { classe: "muto", testo: "Nessun annuncio automatico." }));
+  }
+  $("anAggiungi").addEventListener("click", function () {
+    bozzaAnnunci.push({ id: "", quando: "23:00", giorni: "1234567", testo: "", attivo: true });
+    annunciCaricati = true; disegnaElencoAnnunci();
+  });
+  $("anPartenza").addEventListener("click", function () {
+    bozzaAnnunci = stato.annunci.predefiniti.map(function (x) { return { id: x.id, quando: x.quando, giorni: x.giorni, testo: x.testo, attivo: true }; });
+    annunciCaricati = true; disegnaElencoAnnunci();
+  });
+  $("formAnnunciAuto").addEventListener("submit", function (e) {
+    e.preventDefault();
+    api("/api/gestione/regole", { annunci_attivi: $("an_attivi").checked, annunci_sirena: $("an_sirena").checked,
+      annunci_modo: $("an_pausa").checked ? "pausa" : "abbassa", annunci_voce: $("an_voce").value,
+      annuncio_richieste: $("an_richieste").checked, annuncio_richieste_minuti: parseInt($("an_richieste_min").value, 10) || 0,
+      annunci: bozzaAnnunci.map(function (x) { return { id: x.id, quando: x.quando, giorni: x.giorni, testo: x.testo, attivo: x.attivo }; }) })
+      .then(function () { avviso("Annunci salvati"); annunciCaricati = false; aggiorna(); }).catch(function (err) { avviso(err.message, true); });
+  });
+  $("formAnnuncio").addEventListener("submit", function (e) {
+    e.preventDefault();
+    api("/api/gestione/annuncio", { testo: $("an_testo").value }).then(function (d) { avviso(d.messaggio); $("an_testo").value = ""; setTimeout(aggiorna, 4000); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+  $("anAscolta").addEventListener("click", function () {
+    var testo = $("an_testo").value.trim();
+    if (!testo) { avviso("Scrivi prima il testo", true); return; }
+    var b = this; b.disabled = true; b.textContent = "Preparo…";
+    fetch("/api/gestione/annuncio.wav?testo=" + encodeURIComponent(testo), { cache: "no-store" }).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (d) { throw new Error(d.errore || "Non riesco a prepararlo"); });
+      return r.blob();
+    }).then(function (blob) {
+      var au = $("anAudio"); au.src = URL.createObjectURL(blob); au.volume = Math.min(1, ((stato.radio && stato.radio.volume_voce) || 100) / 100); return au.play();
+    }).catch(function (err) { avviso(err.message, true); }).then(function () { b.disabled = false; b.textContent = "Ascolta qui"; });
+  });
+
+  /* ---------- 1.13: SWIG Radio ---------- */
+  var radioCaricata = false, bozzaRadio = null;
+  var TIPI_RADIO = [["jingle", "Jingle"], ["promo", "Promozione"], ["info", "Informazione"]];
+  var QUANDO_RADIO = [["sempre", "Sempre"], ["happy", "Durante l'happy hour"], ["fuori_happy", "Fuori dall'happy hour"]];
+  function ascolta(url) {
+    var au = $("raAudio"); au.src = url; au.volume = Math.min(1, ((stato.radio && stato.radio.volume_voce) || 100) / 100);
+    var p = au.play(); if (p && p.catch) p.catch(function () { avviso("Non riesco a farlo sentire qui", true); });
+  }
+  function disegnaRadio() {
+    var r = stato.radio;
+    if (!r) return;
+    $("quantiRadio").textContent = r.attiva ? "· un intervento ogni " + r.ogni + " brani" : "· interventi spenti";
+    if (!radioCaricata && !$("formRadio").contains(document.activeElement)) {
+      $("ra_attiva").checked = r.attiva; $("ra_ogni").value = String(r.ogni); $("ra_stile").value = r.stile;
+      $("ra_volume").value = String(r.volume_voce || 100); $("ra_volume_n").textContent = (r.volume_voce || 100) + "%"; $("ra_abbassa").value = r.abbassa || "leggero";
+      bozzaRadio = r.messaggi.map(function (m) { return { id: m.id, tipo: m.tipo, quando: m.quando, testo: m.testo, attivo: m.attivo !== false }; });
+      disegnaElencoRadio(); radioCaricata = true;
+    }
+    var ul = $("raJingle"); ul.textContent = "";
+    r.jingle.forEach(function (j) {
+      ul.appendChild(el("li", null, [el("span", null, [j.nome + " ", el("span", { classe: "a", testo: "· " + j.kb + " KB" })]),
+        el("span", { style: "display:flex;gap:6px" }, [
+          el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Ascolta", onclick: function () { ascolta("/api/gestione/jingle/" + encodeURIComponent(j.nome)); } }),
+          el("button", { classe: "bottone pericolo piccolo", type: "button", testo: "Togli", onclick: dueTocchi("Togli", "Tocca di nuovo per toglierlo", function () {
+            api("/api/gestione/jingle_togli", { nome: j.nome }).then(function (d) { avviso(d.messaggio); aggiorna(); }).catch(function (err) { avviso(err.message, true); });
+          }) })])]));
+    });
+    if (!r.jingle.length) ul.appendChild(el("li", null, [el("span", { classe: "a", testo: "Nessun jingle caricato: i jingle li legge la voce, con la sigla." }), el("span")]));
+    var uv = $("raVoci"); uv.textContent = "";
+    (r.voci_speaker || []).forEach(function (v) {
+      var stato, bottoni = [];
+      if (v.pronta) {
+        stato = v.in_uso ? "in uso" : "pronta";
+        bottoni.push(el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Ascolta", onclick: function () {
+          avviso("Preparo la voce di " + v.nome + ": qualche secondo");
+          ascolta("/api/gestione/annuncio.wav?intro=sigla&voce=" + encodeURIComponent(v.id) + "&testo=" + encodeURIComponent("Stai ascoltando SWIG Radio. Dal Vomero, la musica la scegli tu."));
+        } }));
+        if (!v.in_uso) bottoni.push(el("button", { classe: "bottone piccolo", type: "button", testo: "Usa questa", onclick: function () {
+          api("/api/gestione/regole", { annunci_voce: v.id }).then(function () { avviso("Da adesso parla " + v.nome); annunciCaricati = false; aggiorna(); })
+            .catch(function (err) { avviso(err.message, true); });
+        } }));
+      } else if (v.scarico) {
+        stato = "scarico… " + v.percento + "%";
+      } else {
+        stato = v.errore ? "non scaricata: " + v.errore : v.mb + " MB da scaricare";
+        bottoni.push(el("button", { classe: "bottone secondario piccolo", type: "button", testo: v.errore ? "Riprova" : "Scarica", onclick: function () {
+          var b = this; b.disabled = true;
+          api("/api/gestione/voce_scarica", { voce: v.id }).then(function (d) { avviso(d.messaggio); aggiorna(); })
+            .catch(function (err) { b.disabled = false; avviso(err.message, true); });
+        } }));
+      }
+      uv.appendChild(el("li", { "data-voce": v.id }, [el("span", null, [v.nome + " ", el("span", { classe: "a", testo: "· " + v.descr + " · " + stato })]),
+        el("span", { style: "display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end" }, bottoni)]));
+    });
+    var vu = r.voce_usata || "";
+    $("raVoceNota").textContent = vu.indexOf("neurale:") === 0 ? "" : r.voce_sistema ? "Voce: quella di sistema del Mac." :
+      "Adesso parla la voce del Mac (" + (vu || "automatica") + "). Per una voce da speaker scaricane una qui sopra. In alternativa c'è una voce Siri: Preferenze di Sistema › Accessibilità › Contenuto letto ad alta voce, una voce Siri italiana come voce di sistema, poi negli Annunci «Voce di sistema del Mac».";
+  }
+  function adatta(ta) { ta.style.height = "auto"; if (ta.scrollHeight) ta.style.height = (ta.scrollHeight + 2) + "px"; }
+  function disegnaElencoRadio() {
+    var box = $("raElenco"); box.textContent = "";
+    bozzaRadio.forEach(function (m, i) {
+      var tipo = el("select", { "aria-label": "Tipo", onchange: function () { m.tipo = this.value; } }, TIPI_RADIO.map(function (o) { return el("option", { value: o[0], testo: o[1] }); }));
+      tipo.value = m.tipo;
+      var quando = el("select", { "aria-label": "Quando", onchange: function () { m.quando = this.value; } }, QUANDO_RADIO.map(function (o) { return el("option", { value: o[0], testo: o[1] }); }));
+      quando.value = m.quando;
+      box.appendChild(el("div", { classe: "radio-riga" }, [tipo, quando,
+        el("textarea", { rows: "2", maxlength: "220", "aria-label": "Testo", testo: m.testo, oninput: function () { m.testo = this.value; adatta(this); } }),
+        el("div", { classe: "riga-com" }, [
+          el("label", { style: "display:flex;gap:8px;align-items:center;margin-right:auto" }, [el("input", { type: "checkbox", checked: m.attivo ? "checked" : null, onchange: function () { m.attivo = this.checked; } }), "Acceso"]),
+          el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Ascolta", onclick: function () {
+            var testo = (m.testo || "").replace(/\{dj\}/g, "Spin").replace(/\{punti\}/g, "120").trim();
+            if (!testo) { avviso("Scrivi prima il testo", true); return; }
+            ascolta("/api/gestione/annuncio.wav?testo=" + encodeURIComponent(testo) + "&intro=" + (m.tipo === "jingle" ? "sigla" : "stacco"));
+          } }),
+          el("button", { classe: "bottone pericolo piccolo", type: "button", testo: "Togli", onclick: function () { bozzaRadio.splice(i, 1); disegnaElencoRadio(); } })])]));
+    });
+    Array.prototype.forEach.call(box.querySelectorAll("textarea"), adatta);
+    if (!bozzaRadio.length) box.appendChild(el("p", { classe: "muto", testo: "Nessun messaggio." }));
+  }
+  $("raAggiungi").addEventListener("click", function () { bozzaRadio.push({ id: "", tipo: "info", quando: "sempre", testo: "", attivo: true }); radioCaricata = true; disegnaElencoRadio(); });
+  $("raPartenza").addEventListener("click", function () {
+    bozzaRadio = stato.radio.predefiniti.map(function (m) { return { id: m.id, tipo: m.tipo, quando: m.quando, testo: m.testo, attivo: true }; });
+    radioCaricata = true; disegnaElencoRadio();
+  });
+  $("ra_volume").addEventListener("input", function () { $("ra_volume_n").textContent = this.value + "%"; });
+  $("formRadio").addEventListener("submit", function (e) {
+    e.preventDefault();
+    api("/api/gestione/regole", { radio_attiva: $("ra_attiva").checked, radio_ogni_brani: parseInt($("ra_ogni").value, 10) || 4, voce_stile: $("ra_stile").value,
+      voce_volume: parseInt($("ra_volume").value, 10) || 100, radio_abbassa: $("ra_abbassa").value,
+      radio_messaggi: bozzaRadio.map(function (m) { return { id: m.id, tipo: m.tipo, quando: m.quando, testo: m.testo, attivo: m.attivo }; }) })
+      .then(function () { avviso("Radio salvata"); radioCaricata = false; aggiorna(); }).catch(function (err) { avviso(err.message, true); });
+  });
+  $("raCarica").addEventListener("click", function () {
+    var f = $("raFile").files && $("raFile").files[0];
+    if (!f) { avviso("Scegli prima un file audio", true); return; }
+    if (f.size > 15 * 1024 * 1024) { avviso("Il file è più grande di 15 MB", true); return; }
+    var b = this; b.disabled = true; b.textContent = "Carico…";
+    fetch("/api/gestione/jingle", { method: "POST", headers: { "X-Nome-File": encodeURIComponent(f.name), "Content-Type": "application/octet-stream" }, body: f })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (d) { if (!r.ok) throw new Error(d.errore || "Non caricato"); return d; }); })
+      .then(function (d) { avviso(d.messaggio); $("raFile").value = ""; aggiorna(); }, function (err) { avviso(err.message, true); })
+      .then(function () { b.disabled = false; b.textContent = "Carica"; });
+  });
+
+  /* ---------- 1.11: giro della playlist ---------- */
+  function disegnaGiro() {
+    var g = stato.giro, box = $("giro");
+    if (!g) return;
+    if (document.activeElement !== $("g_attivo")) $("g_attivo").checked = g.attivo;
+    box.textContent = "";
+    $("quantiGiro").textContent = g.attivo && g.brani ? "· giro " + g.n + ", " + g.passati + " di " + g.brani : "";
+    if (!g.attivo) { box.appendChild(el("p", { classe: "muto", testo: "Spento: il prossimo brano lo sceglie Spotify." })); return; }
+    var stato_ = g.funziona ? "Attivo: il prossimo brano della playlist lo sceglie il jukebox." :
+      !g.letta ? "Aspetto di leggere la playlist principale: fai suonare la playlist dello SWIG da Spotify." :
+      !g.contesto ? "In pausa: Spotify non sta suonando la playlist principale. Riparte da solo quando torna lei." : "In pausa.";
+    box.appendChild(el("div", { classe: "riga-stato", style: "margin-top:4px" }, [el("span", { classe: "punto" + (g.funziona ? " ok" : "") }), el("span", { testo: stato_ })]));
+    if (g.brani) {
+      box.appendChild(el("div", { classe: "barra-giro" }, [el("i", { style: "width:" + Math.round(100 * g.passati / g.brani) + "%" })]));
+      box.appendChild(el("p", { classe: "muto", style: "margin:0", testo: "Giro " + g.n + (g.inizio ? " (dal " + g.inizio + ")" : "") + ": " + g.passati + " brani su " + g.brani + " già passati. Quando passano tutti, ricomincia." +
+        (g.letta_alle ? " Playlist letta alle " + g.letta_alle + "." : "") }));
+    }
+    if (g.errore) box.appendChild(el("div", { classe: "allarme", testo: g.errore }));
+    if (g.funziona && g.scaletta.length) {
+      box.appendChild(el("h3", { classe: "titoletto", testo: "Prossimi dal giro" }));
+      box.appendChild(el("ul", { classe: "piccola-lista" }, g.scaletta.map(function (b) { return el("li", null, [el("span", null, [b.nome + " ", el("span", { classe: "a", testo: "· " + artisti(b.artisti) })]), el("span")]); })));
+    }
+    if (g.da_aggiungere.length) {
+      box.appendChild(el("h3", { classe: "titoletto", testo: "Da aggiungere alla playlist" }));
+      box.appendChild(el("p", { classe: "muto", style: "margin:4px 0 0", testo: "Chiesti più volte dai clienti, ma non sono nella playlist principale." }));
+      box.appendChild(el("ul", { classe: "piccola-lista" }, g.da_aggiungere.map(function (b) {
+        return el("li", null, [el("span", null, [b.nome + " ", el("span", { classe: "a", testo: "· " + artisti(b.artisti) + " · " + b.n + (b.n === 1 ? " richiesta o voto" : " richieste e voti") })]),
+          b.link ? el("a", { href: b.link, target: "_blank", rel: "noopener", testo: "Apri" }) : el("span")]);
+      })));
+    }
+    if (g.saltati.length) {
+      box.appendChild(el("h3", { classe: "titoletto", testo: "Saltati spesso" }));
+      box.appendChild(el("p", { classe: "muto", style: "margin:4px 0 0", testo: "Brani della playlist che saltate prima della fine. Dopo 4 salti (e più salti che ascolti interi) escono dal giro da soli." }));
+      box.appendChild(el("ul", { classe: "piccola-lista" }, g.saltati.map(function (b) {
+        return el("li", null, [el("span", null, [b.nome + " ", el("span", { classe: "a", testo: "· " + artisti(b.artisti) + " · saltato " + b.saltati + ", intero " + b.interi + (b.fuori ? " · fuori dal giro" : "") })]),
+          b.fuori ? el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Riammetti", onclick: function () { azione("giro_riammetti", b.h); } })
+            : el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Togli dal giro", onclick: function () { azione("giro_escludi", b.h); } })]);
+      })));
+    }
+    var fuori = g.fuori.filter(function (b) { return !g.saltati.some(function (s) { return s.h === b.h; }); });
+    if (fuori.length) {
+      box.appendChild(el("h3", { classe: "titoletto", testo: "Fuori dal giro" }));
+      box.appendChild(el("ul", { classe: "piccola-lista" }, fuori.map(function (b) {
+        return el("li", null, [el("span", null, [b.nome + " ", el("span", { classe: "a", testo: "· " + artisti(b.artisti) + " · " + b.fuori })]),
+          el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Riammetti", onclick: function () { azione("giro_riammetti", b.h); } })]);
+      })));
+    }
+    box.appendChild(el("div", { classe: "comandi" }, [el("button", { classe: "bottone secondario piccolo", type: "button", testo: "Ricomincia il giro",
+      onclick: dueTocchi("Ricomincia il giro", "Tocca di nuovo: tutti i brani tornano disponibili", function () { azione("giro_ricomincia"); }) })]));
+  }
+  $("g_attivo").addEventListener("change", function () {
+    api("/api/gestione/regole", { giro_playlist: this.checked }).then(function () { avviso($("g_attivo").checked ? "Giro della playlist acceso" : "Giro spento: decide Spotify"); aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  /* ---------- 1.11: premi dei DJ ---------- */
+  function disegnaPremi() {
+    var p = stato.premi;
+    if (!p || premiCaricati || $("formPremi").contains(document.activeElement)) return;
+    var f = $("formPremi"); f.textContent = "";
+    f.appendChild(el("p", { classe: "muto", style: "margin:6px 0 0", testo: "Niente shot gratis: con i punti DJ della serata si sbloccano piccole funzioni del jukebox. Ognuna si usa una volta a serata e non toglie punti. Serve un nome DJ. Soglia 0 = premio spento." }));
+    f.appendChild(el("div", { classe: "campo spunta" }, [el("label", { "for": "pr_attivi" }, ["Premi accesi", el("small", { testo: "«Salta il brano» salta solo i brani della playlist (mai la richiesta di un altro), non nei primi 15 secondi né alla fine, e al massimo uno ogni 10 minuti per tutto il locale." })]),
+      el("input", { type: "checkbox", id: "pr_attivi", checked: p.attivi ? "checked" : null })]));
+    f.appendChild(el("div", { classe: "campo spunta" }, [el("label", { "for": "pr_voce" }, ["La voce dice chi salta il brano", el("small", { testo: "Quando un DJ usa «Salta il brano» la musica sfuma, il brano cambia e la voce dice per esempio «Attenzione! Spin ha saltato il brano.», poi la musica torna su piano. Spento: sfuma e cambia senza voce." })]),
+      el("input", { type: "checkbox", id: "pr_voce", checked: p.voce ? "checked" : null })]));
+    p.elenco.forEach(function (x) {
+      f.appendChild(el("div", { classe: "campo" }, [el("label", { "for": "pr_" + x.id }, [x.nome, el("small", { testo: x.descr })]),
+        el("input", { type: "number", id: "pr_" + x.id, min: "0", max: "1000", step: "5", value: String(x.soglia) })]));
+    });
+    f.appendChild(el("div", { classe: "comandi" }, [el("button", { classe: "bottone", type: "submit", testo: "Salva i premi" })]));
+    premiCaricati = true;
+  }
+  $("formPremi").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var s = {};
+    stato.premi.elenco.forEach(function (x) { s[x.id] = parseInt($("pr_" + x.id).value, 10) || 0; });
+    api("/api/gestione/regole", { premi_dj: $("pr_attivi").checked, annuncio_salto: $("pr_voce").checked, premi_soglie: s }).then(function () { avviso("Premi salvati"); premiCaricati = false; aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  function disegnaStatistiche() {
+    var box = $("statistiche"), l = (stato.statistiche || []).slice().reverse();
+    box.textContent = "";
+    if (!l.length) { box.appendChild(el("p", { classe: "muto", testo: "Ancora nessun dato: si riempie da stasera." })); return; }
+    var t = el("table", { classe: "tab-stat" });
+    t.appendChild(el("tr", null, ["Serata", "Telefoni", "Nuovi", "Tornati", "Richieste", "Persone", "Voti", "Bannati", "Recensioni", "Annunci"].map(function (h) { return el("th", { testo: h }); })));
+    l.forEach(function (x) {
+      var g = x.serata.split("-");
+      t.appendChild(el("tr", null, [g[2] + "/" + g[1], x.telefoni, x.nuovi, x.ritorno, x.richieste, x.persone_richieste, x.voti, x.bannati || 0, x.recensioni, x.annunci || 0].map(function (v, i) { return el("td", { testo: String(v) }); })));
+    });
+    box.appendChild(t);
+    var oggi = l[0];
+    if (oggi.artisti && oggi.artisti.length) box.appendChild(el("p", { classe: "muto", style: "margin-top:10px", testo: "Più chiesti (" + oggi.serata.split("-").reverse().slice(0, 2).join("/") + "): " + oggi.artisti.map(function (a) { return a[0] + " (" + a[1] + ")"; }).join(", ") + "." }));
+    var ore = oggi.ore || {}, chiavi = Object.keys(ore).sort();
+    if (chiavi.length) box.appendChild(el("p", { classe: "muto", testo: "Richieste per ora: " + chiavi.map(function (h) { return h + ":00 " + ore[h]; }).join(" · ") }));
+  }
+
+  function caricaRegole() {
+    var r = stato.regole_complete;
+    $("r_orario").checked = r.solo_in_orario !== false; $("r_solo").checked = r.solo_con_musica; $("r_max").value = r.max_attesa_per_ospite; $("r_senza").value = r.canzoni_senza_conto != null ? r.canzoni_senza_conto : 3; $("r_min").value = r.minuti_tra_richieste;
+    $("r_ore").value = r.ore_senza_ripetizioni; $("r_durata").value = r.durata_max_minuti; $("r_coda").value = r.max_coda;
+    $("r_espliciti").checked = r.blocca_espliciti; $("r_nera").value = (r.lista_nera || []).join("\n");
+    $("r_indirizzo").value = stato.indirizzo || "";
+    regoleCaricate = true;
+  }
+
+  $("formRegole").addEventListener("submit", function (e) {
+    e.preventDefault();
+    api("/api/gestione/regole", {
+      solo_in_orario: $("r_orario").checked, solo_con_musica: $("r_solo").checked, max_attesa_per_ospite: $("r_max").value, canzoni_senza_conto: $("r_senza").value, minuti_tra_richieste: $("r_min").value,
+      ore_senza_ripetizioni: $("r_ore").value, durata_max_minuti: $("r_durata").value, max_coda: $("r_coda").value,
+      blocca_espliciti: $("r_espliciti").checked, lista_nera: $("r_nera").value, indirizzo_pubblico: $("r_indirizzo").value
+    }).then(function (d) { avviso(d.messaggio); regoleCaricate = false; aggiorna(); })
+      .catch(function (err) { avviso(err.message, true); });
+  });
+
+  $("svuota").addEventListener("click", function () {
+    var b = this;
+    if (conferma) { clearTimeout(conferma); conferma = null; b.textContent = "Svuota la coda"; azione("svuota"); return; }
+    b.textContent = "Tocca di nuovo per svuotare";
+    conferma = setTimeout(function () { conferma = null; b.textContent = "Svuota la coda"; }, 4000);
+  });
+
+  function aggiorna() {
+    return api("/api/gestione/stato").then(function (d) {
+      stato = d; mostraGestione();
+      disegnaAdesso(); disegnaCoda(); disegnaPassati(); disegnaPlaylist(); disegnaBannati(); disegnaDediche(); disegnaDj(); disegnaStatistiche(); disegnaAggiornamenti();
+      disegnaAperture(); disegnaAnnunci(); disegnaGiro(); disegnaPremi(); disegnaRadio();
+      var rem = d.remoto || {}, bloccate = !!rem.regole;
+      $("regoleRemote").hidden = !bloccate;
+      if (bloccate) $("regoleRemote").textContent = "Le regole arrivano dal gestionale SWIG" + (rem.letto ? " (lette alle " + rem.letto + ")" : "") + ": per cambiarle usa il gestionale.";
+      Array.prototype.forEach.call($("formRegole").querySelectorAll("input, textarea, button"), function (n) { if (n.id !== "r_indirizzo") n.disabled = bloccate; });
+      if (!regoleCaricate) caricaRegole();
+      $("versione").textContent = "SWIG Jukebox " + d.versione;
+    }).catch(function () {});
+  }
+
+  if (/[?&]collegato=1/.test(location.search)) { avviso("Spotify collegato"); history.replaceState(null, "", "/gestione"); }
+  aggiorna();
+  setInterval(function () { if (!document.hidden && !$("vistaGestione").hidden) aggiorna(); }, 5000);
+})();
+</script>
+</body>
+</html>

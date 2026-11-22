@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cartellino del jukebox</title>
+<link rel="icon" href="/static/icona.svg">
+<link rel="stylesheet" href="/static/font.css">
+<style>
+:root {
+  --inchiostro: #070a08; --disco: #abf500; --caldo: #d6ff7a; --redshift: #ff5a5f; --carta: #ffffff; --grigio: #4c6b00;
+  --display: "Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+  --testo: "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif;
+}
+@page { size: 105mm 148mm; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; background: #d5dccf; font-family: var(--testo); color: var(--inchiostro); }
+.comandi { max-width: 105mm; margin: 24px auto 12px; padding: 0 16px; display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.comandi p { margin: 0; font-size: 14px; color: var(--grigio); }
+.comandi button { font: 700 16px var(--testo); height: 44px; padding: 0 20px; border-radius: 22px; border: 0; background: var(--inchiostro); color: #fff; cursor: pointer; }
+.cartello {
+  width: 105mm; height: 148mm; margin: 0 auto 32px; background: var(--carta); padding: 9mm 9mm 8mm;
+  display: grid; grid-template-rows: auto 1fr auto auto; justify-items: center; text-align: center;
+  box-shadow: 0 10px 40px rgba(10, 13, 11, .25);
+}
+.testa { display: flex; align-items: baseline; gap: 2.4mm; }
+.marchio { font-family: var(--display); font-size: 9mm; letter-spacing: .04em; line-height: 1; }
+.sotto { font-size: 3.4mm; color: var(--grigio); }
+.anello {
+  align-self: center; width: 70mm; height: 70mm; border-radius: 50%; display: grid; place-items: center;
+  background: conic-gradient(from 200deg, var(--disco), var(--caldo) 18%, #7fc400 34%, var(--redshift) 52%, #2f4a00 70%, var(--disco) 100%);
+}
+.foro { width: 63mm; height: 63mm; border-radius: 50%; background: var(--inchiostro); display: grid; place-items: center; }
+.qr { width: 42mm; height: 42mm; background: #fff; border-radius: 2mm; padding: 1.2mm; }
+.qr svg { width: 100%; height: 100%; display: block; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 6.4mm; line-height: 1.1; margin: 0 0 3mm; text-wrap: balance; }
+ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.4mm; font-size: 3.2mm; line-height: 1.25; }
+ol li { display: grid; justify-items: center; align-content: start; gap: 1mm; }
+ol b { font-family: var(--display); font-weight: 400; font-size: 4.2mm; width: 6.4mm; height: 6.4mm; border-radius: 50%; background: var(--disco); color: var(--inchiostro); display: grid; place-items: center; line-height: 1; }
+.piede { font-size: 3mm; color: var(--grigio); margin: 3.4mm 0 0; }
+.manca { font-size: 4mm; color: var(--redshift); padding: 0 6mm; }
+@media print {
+  body { background: none; }
+  .comandi { display: none; }
+  .cartello { margin: 0; box-shadow: none; }
+}
+@media (max-width: 440px) { .cartello { transform: scale(.92); transform-origin: top center; } }
+</style>
+</head>
+<body>
+<div class="comandi">
+  <p>Formato A6. Stampa a colori, al 100%.</p>
+  <button type="button" id="stampa">Stampa</button>
+</div>
+<div class="cartello">
+  <div class="testa"><span class="marchio">SWIG</span><span class="sotto">The Black Hole</span></div>
+  <div class="anello"><div class="foro"><div class="qr" id="qr"></div></div></div>
+  <h1>Il prossimo pezzo lo scegli tu</h1>
+  <div>
+    <ol>
+      <li><b>1</b>Inquadra il codice</li>
+      <li><b>2</b>Cerca un brano</li>
+      <li><b>3</b>Aggiungilo o vota la coda</li>
+    </ol>
+    <p class="piede">Niente app, niente account. I più votati passano prima.</p>
+  </div>
+</div>
+<script src="/static/qrcode.js"></script>
+<script src="/static/qr-svg.js"></script>
+<script>
+document.getElementById("stampa").addEventListener("click", function () { window.print(); });
+fetch("/api/schermo", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) {
+  var box = document.getElementById("qr");
+  if (d.indirizzo) box.appendChild(qrSvg(d.indirizzo, "#000", "#fff"));
+  else { box.className = "manca"; box.textContent = "Manca l'indirizzo pubblico: impostalo nella gestione."; }
+});
+</script>
+</body>
+</html>

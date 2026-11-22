@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schermo del jukebox</title>
+<link rel="icon" href="/static/icona.svg">
+<link rel="stylesheet" href="/static/font.css">
+<style>
+:root {
+  --vuoto: #000000; --spazio: #070a08; --polvere: #101512; --bordo: #222c26;
+  --stelle: #e8efe6; --nebbia: #8b978e; --disco: #abf500; --caldo: #d6ff7a; --redshift: #ff5a5f;
+  --display: "Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+  --testo: "Atkinson Hyperlegible", -apple-system, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: radial-gradient(120vh 120vh at 26% 46%, #101512 0%, var(--spazio) 55%, #050706 100%);
+  color: var(--stelle); font: 400 2.2vh/1.35 var(--testo); overflow: hidden; cursor: none;
+}
+.schermo { height: 100vh; display: grid; grid-template-columns: 54fr 46fr; gap: 5vh; padding: 5vh 5vw; }
+.sinistra { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+.testa { display: flex; align-items: baseline; gap: 1.4vh; }
+.marchio { font-family: var(--display); font-size: 5vh; letter-spacing: .04em; line-height: 1; }
+.sotto { color: var(--nebbia); font-size: 2.4vh; }
+
+.centro { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 4.5vh; min-height: 0; }
+.anello { position: relative; width: 46vh; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; }
+.anello::before, .anello::after {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 200deg, var(--disco), var(--caldo) 18%, #7fc400 34%, #4c6b00 52%, #1d2b00 70%, var(--disco) 100%);
+  animation: gira 28s linear infinite;
+}
+.anello::after { filter: blur(5vh); opacity: .55; inset: -1.5vh; }
+.anello.fermo::before, .anello.fermo::after { animation-play-state: paused; filter: grayscale(.7) brightness(.55); }
+.anello.fermo::after { filter: blur(5vh) grayscale(.7) brightness(.45); }
+.foro { position: relative; z-index: 1; width: 84%; aspect-ratio: 1; border-radius: 50%; background: var(--vuoto);
+  box-shadow: 0 0 0 1.6vh var(--vuoto); overflow: hidden; display: grid; place-items: center; }
+.foro img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@keyframes gira { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .anello::before, .anello::after { animation: none; } }
+
+.info { min-width: 0; }
+.titolo { font-family: var(--display); font-size: 6vh; line-height: 1.05; margin: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.artista { font-size: 3.4vh; color: var(--nebbia); margin: 1.4vh 0 0; }
+.chi { font-size: 2.8vh; color: var(--caldo); margin: 2.4vh 0 0; }
+.barra { height: .7vh; border-radius: .4vh; background: var(--polvere); margin-top: 3vh; overflow: hidden; max-width: 50vh; }
+.barra i { display: block; height: 100%; width: 0; background: var(--disco); }
+
+.destra { display: grid; grid-template-rows: 1fr auto; gap: 4vh; min-height: 0; }
+.prossimi h2 { font-family: var(--display); font-weight: 400; font-size: 3.6vh; margin: 0 0 1.6vh; }
+.lista { list-style: none; margin: 0; padding: 0; }
+.riga { display: grid; grid-template-columns: 7.4vh 1fr auto; gap: 2vh; align-items: center; padding: 1.3vh 0; border-bottom: 1px solid rgba(171, 245, 0, .10); }
+.riga img, .riga .copertina { width: 7.4vh; height: 7.4vh; border-radius: 1vh; object-fit: cover; background: var(--polvere); display: block; }
+.riga .t { font-weight: 700; font-size: 2.6vh; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riga .a { color: var(--nebbia); font-size: 2.2vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.riga .per { color: var(--caldo); margin-left: 1.2vh; }
+.voti { font-weight: 700; font-size: 2.6vh; color: var(--caldo); display: flex; align-items: center; gap: .8vh; }
+.voti svg { width: 1.8vh; height: 1.4vh; }
+.arriva { font-size: 2vh; font-weight: 700; color: #0a0d0b; background: var(--caldo); border-radius: 2vh; padding: .3vh 1.4vh; }
+.vuota { color: var(--nebbia); font-size: 2.6vh; margin: 0; }
+
+.invito { display: grid; grid-template-columns: auto 1fr; gap: 3.5vh; align-items: center; background: var(--polvere);
+  border-radius: 2.4vh; padding: 2.6vh; }
+.qr { width: 25vh; height: 25vh; background: #fff; border-radius: 1.4vh; padding: 1vh; }
+.qr svg { width: 100%; height: 100%; display: block; }
+.invito h1 { font-family: var(--display); font-weight: 400; font-size: 4vh; line-height: 1.1; margin: 0 0 1.4vh; text-wrap: balance; }
+.invito p { margin: 0; color: var(--nebbia); font-size: 2.4vh; }
+.invito .host { color: var(--stelle); font-size: 2vh; margin-top: 1.4vh; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="schermo">
+  <div class="sinistra">
+    <header class="testa"><span class="marchio">SWIG</span><span class="sotto">The Black Hole</span></header>
+    <div class="centro">
+      <div class="anello fermo" id="anello"><div class="foro" id="foro"></div></div>
+      <div class="info">
+        <p class="titolo" id="titolo">Silenzio</p>
+        <p class="artista" id="artista"></p>
+        <p class="chi" id="chi" hidden></p>
+        <div class="barra" id="barra" hidden><i id="piena"></i></div>
+      </div>
+    </div>
+    <div></div>
+  </div>
+  <div class="destra">
+    <section class="prossimi">
+      <h2>Prossimi</h2>
+      <ul class="lista" id="coda"></ul>
+    </section>
+    <section class="invito">
+      <div class="qr" id="qr"></div>
+      <div>
+        <h1>Il prossimo pezzo lo scegli tu</h1>
+        <p id="invitoTesto">Inquadra il codice, cerca un brano e mettilo in coda. I più votati passano prima.</p>
+        <p class="host" id="host"></p>
+      </div>
+    </section>
+  </div>
+</div>
+<script src="/static/qrcode.js"></script>
+<script src="/static/qr-svg.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var stato = null, ricevuto = 0, qrPer = null;
+
+  function el(tag, attr, figli) {
+    var n = document.createElement(tag);
+    for (var k in (attr || {})) {
+      if (attr[k] == null) continue;
+      if (k === "testo") n.textContent = attr[k]; else if (k === "classe") n.className = attr[k]; else n.setAttribute(k, attr[k]);
+    }
+    (figli || []).forEach(function (f) { if (f) n.appendChild(f); });
+    return n;
+  }
+  function freccia() {
+    var ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns, "svg"), p = document.createElementNS(ns, "path");
+    s.setAttribute("viewBox", "0 0 16 12"); p.setAttribute("d", "M8 0 16 12H0z"); p.setAttribute("fill", "currentColor"); s.appendChild(p); return s;
+  }
+
+  function disegna() {
+    var a = stato.adesso, foro = $("foro"), chiave = a ? (a.img || a.nome) : "";
+    if (foro.getAttribute("data-chiave") !== chiave) {
+      foro.textContent = ""; foro.setAttribute("data-chiave", chiave);
+      if (a && a.img) foro.appendChild(el("img", { src: a.img, alt: "" }));
+    }
+    $("anello").className = "anello" + (a && a.suona ? "" : " fermo");
+    $("titolo").textContent = a ? a.nome : "Silenzio";
+    $("artista").textContent = a ? (a.artisti || []).join(", ") : "";
+    $("chi").hidden = !(a && a.richiesto);
+    $("chi").textContent = a && a.chi ? "L'ha chiesto " + a.chi : "Richiesto da un cliente";
+    $("barra").hidden = !a;
+
+    var ul = $("coda"); ul.textContent = "";
+    var coda = stato.coda.slice(0, 5);
+    if (!coda.length) ul.appendChild(el("li", { classe: "vuota", testo: "La coda è vuota: suona la playlist dello SWIG. Chiedi tu il prossimo." }));
+    coda.forEach(function (r) {
+      var destra = r.stato === "inviato" ? el("span", { classe: "arriva", testo: "Tra poco" })
+        : el("span", { classe: "voti" }, [freccia(), document.createTextNode(String(r.voti))]);
+      var sotto = el("div", { classe: "a" }, [document.createTextNode((r.artisti || []).join(", ")),
+        r.chi ? el("span", { classe: "per", testo: "per " + r.chi }) : null]);
+      ul.appendChild(el("li", { classe: "riga" }, [
+        r.img_piccola || r.img ? el("img", { src: r.img_piccola || r.img, alt: "" }) : el("span", { classe: "copertina" }),
+        el("div", { style: "min-width:0" }, [el("div", { classe: "t", testo: r.nome }), sotto]),
+        destra
+      ]));
+    });
+
+    var indirizzo = stato.indirizzo || "";
+    if (indirizzo !== qrPer) {
+      qrPer = indirizzo; $("qr").textContent = "";
+      if (indirizzo) {
+        $("qr").appendChild(qrSvg(indirizzo, "#000", "#fff"));
+        $("qr").hidden = false;
+        $("host").textContent = indirizzo.replace(/^https?:\/\//, "");
+      } else {
+        $("qr").hidden = true;
+        $("host").textContent = "Manca l'indirizzo pubblico: impostalo nella gestione.";
+      }
+    }
+    $("invitoTesto").textContent = stato.aperto
+      ? "Inquadra il codice, cerca un brano e mettilo in coda. I più votati passano prima."
+      : (stato.motivo_chiuso || "Le richieste sono chiuse.");
+  }
+
+  function barra() {
+    var a = stato && stato.adesso; if (!a || !a.durata) return;
+    var p = a.progresso + (a.suona ? Date.now() - ricevuto : 0);
+    $("piena").style.width = Math.min(100, p / a.durata * 100) + "%";
+  }
+
+  function aggiorna() {
+    fetch("/api/schermo", { cache: "no-store" }).then(function (r) { return r.json(); })
+      .then(function (d) { stato = d; ricevuto = Date.now(); disegna(); barra(); }).catch(function () {});
+  }
+  aggiorna();
+  setInterval(aggiorna, 4000);
+  setInterval(barra, 1000);
+  // ricarica la pagina ogni 6 ore per stare al passo con gli aggiornamenti
+  setTimeout(function () { location.reload(); }, 6 * 3600 * 1000);
+})();
+</script>
+</body>
+</html>
