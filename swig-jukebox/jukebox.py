@@ -43,7 +43,7 @@ import zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSIONE = "1.20"
+VERSIONE = "1.21"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("SWIG_JUKEBOX_DATA") or APP_DIR
@@ -60,7 +60,7 @@ SCOPI_PLAYLIST = ("playlist-read-private", "playlist-modify-private")
 # Il sito che può usare il jukebox dal browser dei clienti (menù con player e sezione Musica)
 ORIGINI_SITO = ("https://www.swigbar.net", "https://swigbar.net")
 API_PER_IL_SITO = ("/api/stato", "/api/schermo", "/api/cerca", "/api/richiedi", "/api/vota", "/api/ritira", "/api/evento", "/api/premio",
-                   "/api/dj", "/api/nome")
+                   "/api/dj", "/api/nome", "/api/io")
 # Lo stato pubblicato dal gestionale sul sito: regole del jukebox (e menù, letto dal sito)
 STATO_SITO = "https://www.swigbar.net/stato.json"
 # Aggiornamenti (dalla 1.9): il sito pubblica jukebox/versione.json e il pacchetto (tar.gz in base64, con lo sha256 in
@@ -80,7 +80,7 @@ PACCHETTO_MAX = 8 * 1024 * 1024
 NOMI_DATI = ("config.json", "stato.json", "jukebox.log", "avvio.log", "jukebox.pid", "aggiornamento", "annunci", "jingle", "voci")
 REGOLE_REMOTE = ("max_attesa_per_ospite", "minuti_tra_richieste", "ore_senza_ripetizioni", "durata_max_minuti",
                  "max_coda", "solo_con_musica", "blocca_espliciti", "lista_nera", "bannati_artista", "frasi_bannati",
-                 "ia_simili", "ia_descrizione", "dediche", "classifica_dj", "punti_dj", "canzoni_senza_conto")
+                 "ia_simili", "ia_descrizione", "dediche", "classifica_dj", "punti_dj", "canzoni_senza_conto", "livelli")
 NOME_PLAYLIST_RICHIESTE = "SWIG · Richieste dei clienti"
 DESCRIZIONE_PLAYLIST_RICHIESTE = ("I brani chiesti dai clienti al jukebox dello SWIG che non sono nella playlist "
                                   "principale. La aggiorna il jukebox da solo.")
@@ -473,6 +473,8 @@ REGOLE_PREDEFINITE = {
     # 1.19 (Spin, 22/11: «aumenterei a 3 canzoni a sera»): chi non è entrato con Google sul sito chiede al massimo
     # questo numero di canzoni a serata; 0 = nessun limite. Dediche e premi solo con l'accesso.
     "canzoni_senza_conto": 3,
+    # 1.21 (Spin, 28-29/11): le regole dei livelli del sito (vedi REGOLE_LIVELLI). Spenta, valgono le regole di prima.
+    "livelli": True,
     "giro_playlist": True,
     "annunci_attivi": True,
     "annunci": [dict(a) for a in ANNUNCI_PREDEFINITI],
@@ -509,6 +511,21 @@ PUNTI_DJ = {
 DJ_VOTI_PER_BRANO = 6        # voti ricevuti che contano per lo stesso brano
 DJ_VOTI_STESSO = 3           # voti che contano a serata dallo stesso telefono allo stesso DJ
 DJ_VOTI_DATI = 10            # voti dati che contano a serata
+
+# Livelli (1.21, Spin 28-29/11): il livello del profilo del sito decide quanto si usa il jukebox. Soglie di punti SWIG
+# uguali al sito (GRADI in src/js/200-punti.js). Per ogni livello: [attesa tra un giro e l'altro in secondi,
+# canzoni per giro, voti per giro]. Il giro si apre con la prima canzone o il primo voto; finita l'attesa canzoni e voti
+# si ricaricano. Livello 0 = Senza Volto (senza Google): una canzone a sera in tutto, niente voti.
+SOGLIE_LIVELLI = (0, 100, 250, 450, 700, 1000, 1400, 1900, 2400, 3000)
+NOMI_LIVELLI = ("Senza Volto", "Faccia nuova", "Novizio del cicchetto", "Volto noto", "Uno di casa", "Nottambulo",
+                "Mast 'e Fest", "Fuoriclasse", "Signore dei cicchetti", "Leggenda", "Buco Nero")
+REGOLE_LIVELLI = ((0, 1, 0), (300, 1, 2), (270, 1, 2), (240, 2, 3), (210, 2, 3), (180, 3, 4), (150, 3, 4),
+                  (120, 4, 5), (90, 4, 5), (60, 5, 6), (30, 5, 6))
+VOTI_MAX_BRANO = 6           # voti (su e giù) che un brano può ricevere
+COLLEZIONE_PUNTI = "SwigPunti"
+PUNTI_DAL = time.mktime((2026, 11, 20, 0, 0, 0, 0, 0, -1))   # come maxTot() del sito: tetto ai totali gonfiati
+RISULTATI_PAGINA = 10        # risultati per pagina della ricerca («Mostra altri» chiede la pagina dopo)
+RISULTATI_MAX = 40
 NOME_DJ_MIN, NOME_DJ_MAX = 2, 16
 NOMI_RISERVATI = ("swig", "swigbar", "swigshotbar", "theblackhole", "blackhole", "jukebox", "staff", "admin",
                   "gestione", "anonimo", "nessuno")
@@ -1282,6 +1299,7 @@ class Jukebox(object):
         self.cache_ricerche = {}
         self.cache_brani = {}
         self.conti = {}              # 1.19: impronta del token del sito -> (id dell'iscritto o None, scadenza)
+        self.punti_cache = {}        # 1.21: telefono -> (punti SWIG letti dal sito, scadenza)
         self.ricerche_ospite = {}
         self.ricerche_globali = []
         self.tentativi_falliti = []
@@ -1581,14 +1599,21 @@ class Jukebox(object):
 
     def ordina_coda(self):
         t = adesso()
+        livelli = self.regole.get("livelli", True)
+        # 1.21: in ordine di arrivo; ogni voto sposta il brano di un posto, in su o in giù
+        arrivo = {r["id"]: i for i, r in enumerate(sorted((r for r in self.stato["coda"] if r["stato"] == "attesa"),
+                                                          key=lambda r: r["creato"]))}
 
         def chiave(r):
             if r["stato"] == "inviato":
-                return (0, r.get("inviato_alle", 0), 0)
+                return (0, r.get("inviato_alle", 0), 0, 0)
             if r.get("in_cima"):
-                return (1, r["in_cima"], 0)
+                return (1, r["in_cima"], 0, 0)
+            if livelli:
+                n = self.netto(r)
+                return (2, arrivo.get(r["id"], 0) - n, -n, r["creato"])
             punti = len(r["voti"]) + (t - r["creato"]) / 600.0
-            return (2, -punti, r["creato"])
+            return (2, -punti, r["creato"], 0)
 
         self.stato["coda"].sort(key=chiave)
 
@@ -1606,9 +1631,108 @@ class Jukebox(object):
         return None
 
     def attesa_ospite(self, gid):
+        if self.regole.get("livelli", True):
+            liv = self.liv_noto(gid)
+            g = self.giro_ospite(gid, liv)
+            return self.resto_giro(g, liv) if g["c"] >= REGOLE_LIVELLI[liv][1] else 0
         info = self.stato["ospiti"].get(gid) or {}
         resto = self.regole["minuti_tra_richieste"] * 60 - (adesso() - info.get("ultima", 0))
         return max(0, int(resto))
+
+    # --- 1.21: livelli e giri -------------------------------------------
+
+    @staticmethod
+    def netto(r):
+        """Voti in su (senza quello di chi l'ha chiesto) meno voti in giù."""
+        su = r.get("voti") or []
+        return len(su) - (1 if r.get("ospite") in su else 0) - len(r.get("giu") or [])
+
+    @staticmethod
+    def ricevuti(r):
+        su = r.get("voti") or []
+        return len(su) - (1 if r.get("ospite") in su else 0) + len(r.get("giu") or [])
+
+    def punti_sito(self, gid):
+        """I punti SWIG di questo telefono, letti dalla classifica del sito (SwigPunti: le righe con ospite = gid,
+        scritte dal sito di chi è entrato con Google), con lo stesso tetto del sito. Tenuti 10 minuti.
+        Da chiamare senza il lucchetto (va su internet)."""
+        ora = adesso()
+        with self.lock:
+            c = self.punti_cache.get(gid)
+        if c and c[1] > ora:
+            return c[0]
+        tot = None
+        try:
+            corpo = {"dataCollectionId": COLLEZIONE_PUNTI, "query": {"filter": {"ospite": gid}, "paging": {"limit": 100}}}
+            st, d = self.wix_http("/wix-data/v2/items/query", corpo, self.wix_token())
+            if st == 401:
+                self.wix["token"] = None
+                st, d = self.wix_http("/wix-data/v2/items/query", corpo, self.wix_token())
+            if st == 200:
+                tot = 0
+                for x in (d or {}).get("dataItems") or []:
+                    v = x.get("data") or {}
+                    if v.get("membro") and v.get("ospite") == gid:
+                        try:
+                            tot = max(tot, int(v.get("totale") or 0))
+                        except (TypeError, ValueError):
+                            pass
+            else:
+                log.warning("Punti del sito non letti (%s)", st)
+        except Exception as e:
+            log.warning("Punti del sito non letti: %s", e)
+        if tot is None:
+            return c[0] if c else 0
+        tetto = (max(0, int((ora - PUNTI_DAL) // 86400)) + 1) * 100 + 140
+        tot = max(0, min(tot, tetto))
+        with self.lock:
+            self.punti_cache[gid] = (tot, ora + 600)
+            if len(self.punti_cache) > 3000:
+                for k in [k for k, v in self.punti_cache.items() if v[1] < ora]:
+                    del self.punti_cache[k]
+        return tot
+
+    def livello(self, gid, membro):
+        """Livello 0 (Senza Volto) senza Google, altrimenti dai punti del sito. Lo ricorda per le letture (/api/stato).
+        Da chiamare senza il lucchetto."""
+        liv = 0
+        if membro:
+            tot = self.punti_sito(gid)
+            liv = 1
+            for i, soglia in enumerate(SOGLIE_LIVELLI):
+                if tot >= soglia:
+                    liv = i + 1
+        with self.lock:
+            self.stato["ospiti"].setdefault(gid, {})["liv"] = [liv, adesso() + 3 * 3600]
+        return liv
+
+    def liv_noto(self, gid):
+        x = (self.stato["ospiti"].get(gid) or {}).get("liv") or [0, 0]
+        return int(x[0]) if x[1] > adesso() else 0
+
+    def giro_ospite(self, gid, liv):
+        """Il giro del telefono: si apre con la prima canzone o il primo voto e dura l'attesa del livello.
+        Senza Volto il giro è tutta la serata. Va chiamata con il lucchetto."""
+        info = self.stato["ospiti"].setdefault(gid, {})
+        g = info.get("giro") or {}
+        att = REGOLE_LIVELLI[liv][0]
+        if g.get("s") != serata_di() or (liv and g.get("t0") and adesso() - g["t0"] >= att):
+            g = {"s": serata_di(), "t0": 0, "c": 0, "v": 0}
+            info["giro"] = g
+        return g
+
+    def resto_giro(self, g, liv):
+        if not liv or not g.get("t0"):
+            return 0
+        return max(0, int(REGOLE_LIVELLI[liv][0] - (adesso() - g["t0"])))
+
+    def io_livello(self, gid):
+        liv = self.liv_noto(gid)
+        g = self.giro_ospite(gid, liv)
+        att, can, vot = REGOLE_LIVELLI[liv]
+        return {"n": liv, "nome": NOMI_LIVELLI[liv], "attesa_s": att, "canzoni": can, "voti": vot,
+                "canzoni_restano": max(0, can - g["c"]), "voti_restano": max(0, vot - g["v"]),
+                "giro_tra_s": self.resto_giro(g, liv) if (g["c"] >= can or g["v"] >= vot) else 0}
 
     def richieste_ospite(self, gid):
         return [r for r in self.stato["coda"] if r["ospite"] == gid]
@@ -1627,14 +1751,16 @@ class Jukebox(object):
         self.ricerche_ospite[gid] = mie
         self.ricerche_globali.append(t)
 
-    def cerca(self, gid, testo):
+    def cerca(self, gid, testo, da=0):
         testo = (testo or "").strip()[:80]
         if len(testo) < 2:
             return []
         ok, motivo = self.aperto()
         if not ok:
             raise Errore(motivo, 409)
-        chiave = norm(testo)
+        # 1.21: «Mostra altri» chiede la pagina dopo (da = 10, 20, 30)
+        da = max(0, min(RISULTATI_MAX - RISULTATI_PAGINA, int(da or 0) // RISULTATI_PAGINA * RISULTATI_PAGINA))
+        chiave = norm(testo) + ("|%d" % da if da else "")
         with self.lock:
             in_cache = self.cache_ricerche.get(chiave)
         if in_cache and adesso() - in_cache[0] < 600:
@@ -1642,7 +1768,9 @@ class Jukebox(object):
         else:
             with self.lock:
                 self.limita_ricerche(gid)
-            parametri = {"q": testo, "type": "track", "limit": 10, "market": MERCATO}
+            parametri = {"q": testo, "type": "track", "limit": RISULTATI_PAGINA, "market": MERCATO}
+            if da:
+                parametri["offset"] = da
             st, d = self.sp.chiama("GET", "/search", parametri)
             if st == 403:
                 parametri.pop("market", None)
@@ -1666,6 +1794,7 @@ class Jukebox(object):
                     x["stato"] = "in_coda"
                     x["richiesta"] = blocco[1]
                     x["votato"] = bool(r and gid in r["voti"])
+                    x["votato_giu"] = bool(r and gid in (r.get("giu") or []))
                 else:
                     x["stato"] = "bloccato"
                     x["motivo"] = blocco[1]
@@ -1727,6 +1856,8 @@ class Jukebox(object):
         ok, motivo = self.aperto()
         if not ok:
             raise Errore(motivo, 409)
+        livelli = self.regole.get("livelli", True)
+        liv = self.livello(gid, membro) if livelli else None
         brano = self.brano_da_id(track_id)
         nome = pulisci_nome(nome)
         if nome:
@@ -1765,6 +1896,16 @@ class Jukebox(object):
                 p = 0
                 if nome:
                     self.registra_nome_dj(gid, nome)
+                if livelli:
+                    # 1.21: vale come un voto in su, se ti restano voti in questo giro
+                    msg = "Era già in coda"
+                    if r["ospite"] != gid and gid not in r["voti"] and gid not in (r.get("giu") or []) and r["stato"] == "attesa":
+                        try:
+                            p = self.voto_su_giu(gid, r, "su", liv)["dj_punti"]
+                            msg = "Era già in coda: ti abbiamo contato il voto"
+                        except Errore:
+                            pass
+                    return {"messaggio": msg, "richiesta": r["id"], "dedica": "non_usata" if dedica else None, "dj_punti": p}
                 if gid not in r["voti"]:
                     r["voti"].append(gid)
                     p = self.dj_voto(r, gid, True)
@@ -1773,19 +1914,35 @@ class Jukebox(object):
                         "dedica": "non_usata" if dedica else None, "dj_punti": p}
             if blocco:
                 raise Errore(blocco[1])
-            if not membro and massimo_sera and self.canzoni_sera(gid) >= massimo_sera:
-                raise Errore("Senza Google puoi chiedere %d %s a sera: entra con Google dal Profilo del sito per chiederne altre"
-                             % (massimo_sera, "canzone" if massimo_sera == 1 else "canzoni"), 403, {"serve_google": True})
-            mie = self.richieste_ospite(gid)
-            massimo = self.regole["max_attesa_per_ospite"]
-            if len(mie) >= massimo:
-                raise Errore("Hai già %d %s in coda: aspetta che %s" % (
-                    len(mie), "brano" if len(mie) == 1 else "brani",
-                    "passi" if len(mie) == 1 else "passino"))
-            attesa = self.attesa_ospite(gid)
-            if attesa > 0:
-                raise Errore("Puoi chiedere il prossimo tra %d:%02d" % (attesa // 60, attesa % 60),
-                             429, {"attendi_s": attesa})
+            if livelli:
+                g = self.giro_ospite(gid, liv)
+                canzoni = REGOLE_LIVELLI[liv][1]
+                if liv == 0 and g["c"] >= canzoni:
+                    raise Errore("Senza Google puoi chiedere una canzone a sera: entra con Google dal Profilo del sito per chiederne altre",
+                                 403, {"serve_google": True})
+                if g["c"] >= canzoni:
+                    resto = self.resto_giro(g, liv)
+                    raise Errore("Hai usato %s di questo giro: le prossime tra %d:%02d" % (
+                        "la tua canzone" if canzoni == 1 else "le tue %d canzoni" % canzoni, resto // 60, resto % 60),
+                        429, {"attendi_s": resto})
+                mie = [r for r in self.richieste_ospite(gid) if r["stato"] == "attesa"]
+                if len(mie) >= max(1, canzoni):
+                    raise Errore("Hai già %d %s in coda: aspetta che %s" % (
+                        len(mie), "brano" if len(mie) == 1 else "brani", "passi" if len(mie) == 1 else "passino"))
+            else:
+                if not membro and massimo_sera and self.canzoni_sera(gid) >= massimo_sera:
+                    raise Errore("Senza Google puoi chiedere %d %s a sera: entra con Google dal Profilo del sito per chiederne altre"
+                                 % (massimo_sera, "canzone" if massimo_sera == 1 else "canzoni"), 403, {"serve_google": True})
+                mie = self.richieste_ospite(gid)
+                massimo = self.regole["max_attesa_per_ospite"]
+                if len(mie) >= massimo:
+                    raise Errore("Hai già %d %s in coda: aspetta che %s" % (
+                        len(mie), "brano" if len(mie) == 1 else "brani",
+                        "passi" if len(mie) == 1 else "passino"))
+                attesa = self.attesa_ospite(gid)
+                if attesa > 0:
+                    raise Errore("Puoi chiedere il prossimo tra %d:%02d" % (attesa // 60, attesa % 60),
+                                 429, {"attendi_s": attesa})
             in_attesa = [r for r in self.stato["coda"] if r["stato"] == "attesa"]
             if len(in_attesa) >= self.regole["max_coda"]:
                 raise Errore("La coda è piena: riprova tra qualche brano")
@@ -1804,6 +1961,12 @@ class Jukebox(object):
             self.stato["coda"].append(r)
             info = self.stato["ospiti"].setdefault(gid, {})
             info["ultima"] = adesso()
+            if livelli:
+                g = self.giro_ospite(gid, liv)
+                if not g["t0"]:
+                    g["t0"] = adesso()
+                g["c"] += 1
+                r["giro"] = g["t0"]
             if not membro:
                 sc = info.get("senza_conto") or {}
                 info["senza_conto"] = {"s": serata_di(), "n": (int(sc.get("n") or 0) if sc.get("s") == serata_di() else 0) + 1}
@@ -1816,6 +1979,9 @@ class Jukebox(object):
             self.salva()
             log.info("Richiesta: %s - %s (%s)", r["nome"], ", ".join(r["artisti"]), nome or "anonimo")
         risposta = {"messaggio": "Aggiunto in coda", "richiesta": r["id"], "dj_punti": r["dj_punti"]}
+        if livelli:
+            with self.lock:
+                risposta["livello"] = self.io_livello(gid)
         if dedica_google:
             risposta["dedica"] = "google"
         if dedica and esito_dedica:
@@ -1831,7 +1997,57 @@ class Jukebox(object):
         self.sveglia.set()
         return risposta
 
-    def vota(self, gid, rid):
+    def voto_su_giu(self, gid, r, verso, liv):
+        """1.21: un voto in su o in giù, con i voti del giro. Toccare di nuovo lo stesso verso ritira il voto e
+        restituisce il gettone, finché il brano non è il primo della coda. Va chiamata con il lucchetto."""
+        su, giu = r["voti"], r.setdefault("giu", [])
+        gia = "su" if gid in su else "giu" if gid in giu else None
+        g = self.giro_ospite(gid, liv)
+        p = 0
+        if gia:
+            if self.prossima() is r:
+                raise Errore("È il prossimo brano: il voto non si può più togliere")
+            (su if gia == "su" else giu).remove(gid)
+            if gia == "su":
+                p += self.dj_voto(r, gid, False)
+            if g["v"] > 0:
+                g["v"] -= 1
+            if gia == verso:
+                self.ordina_coda()
+                self.salva()
+                return {"votato": False, "verso": None, "voti": len(su), "netto": self.netto(r), "dj_punti": p}
+        if liv == 0:
+            raise Errore("Per votare entra con Google dal Profilo del sito", 403, {"serve_google": True})
+        voti = REGOLE_LIVELLI[liv][2]
+        if g["v"] >= voti:
+            resto = self.resto_giro(g, liv)
+            raise Errore("Hai finito i voti di questo giro: i prossimi tra %d:%02d" % (resto // 60, resto % 60),
+                         429, {"attendi_s": resto})
+        if self.ricevuti(r) >= VOTI_MAX_BRANO:
+            raise Errore("Questo brano ha già il massimo dei voti")
+        (su if verso == "su" else giu).append(gid)
+        if not g["t0"]:
+            g["t0"] = adesso()
+        g["v"] += 1
+        if verso == "su":
+            p += self.dj_voto(r, gid, True)
+        self.ordina_coda()
+        self.salva()
+        return {"votato": verso == "su", "verso": verso, "voti": len(su), "netto": self.netto(r), "dj_punti": p}
+
+    def vota(self, gid, rid, verso="su", membro=None):
+        if self.regole.get("livelli", True):
+            verso = "giu" if verso == "giu" else "su"
+            liv = self.livello(gid, membro)
+            with self.lock:
+                r = next((r for r in self.stato["coda"] if r["id"] == rid), None)
+                if not r or r["stato"] != "attesa":
+                    raise Errore("Questo brano non è più in coda", 404)
+                if r["ospite"] == gid:
+                    raise Errore("È una tua richiesta: non puoi votarla")
+                ris = self.voto_su_giu(gid, r, verso, liv)
+                ris["livello"] = self.io_livello(gid)
+                return ris
         with self.lock:
             r = next((r for r in self.stato["coda"] if r["id"] == rid), None)
             if not r:
@@ -1860,7 +2076,13 @@ class Jukebox(object):
             self.dj_annulla(r, 0, "brano ritirato")
             # ritirare restituisce il turno: niente attesa per la prossima richiesta
             info = self.stato["ospiti"].get(gid)
-            if info:
+            if info and self.regole.get("livelli", True):
+                g = info.get("giro") or {}
+                if r.get("giro") and g.get("t0") == r["giro"] and g.get("c"):
+                    g["c"] -= 1   # 1.21: la canzone torna nel giro
+                    if not g["c"] and not g.get("v"):
+                        g["t0"] = 0
+            elif info:
                 info["ultima"] = 0
                 sc = info.get("senza_conto") or {}
                 if r.get("senza_conto") and sc.get("s") == serata_di() and sc.get("n"):
@@ -1873,9 +2095,12 @@ class Jukebox(object):
     def vista_brano(self, r, gid=None):
         x = {k: r.get(k) for k in ("id", "nome", "artisti", "img", "img_piccola", "durata", "chi", "stato", "dedica")}
         x["voti"] = len(r.get("voti") or [])
+        x["giu"] = len(r.get("giu") or [])
+        x["netto"] = self.netto(r)
         if gid is not None:
             x["mio"] = r.get("ospite") == gid
             x["votato"] = gid in (r.get("voti") or [])
+            x["votato_giu"] = gid in (r.get("giu") or [])
         return x
 
     def vista_pubblica(self, gid=None):
@@ -1936,6 +2161,9 @@ class Jukebox(object):
                     "dj": self.io_dj(gid),
                     "canzoni_sera": self.canzoni_sera(gid),
                 }
+                if self.regole.get("livelli", True):
+                    v["io"]["livello"] = self.io_livello(gid)
+            v["livelli"] = bool(self.regole.get("livelli", True))
             v["classifica_dj"] = bool(self.regole.get("classifica_dj", True))
             sp = self.salto_premio
             if sp and adesso() - sp["quando"] < 40:
@@ -2098,7 +2326,7 @@ class Jukebox(object):
         with self.lock:
             r = self.regole
             for k in ("richieste_aperte", "solo_con_musica", "solo_in_orario", "blocca_espliciti", "bannati_artista", "ia_simili", "dediche",
-                      "classifica_dj", "giro_playlist"):
+                      "classifica_dj", "giro_playlist", "livelli"):
                 if k in nuove:
                     r[k] = bool(nuove[k])
             if "frasi_bannati" in nuove:
@@ -3653,6 +3881,8 @@ class Jukebox(object):
                 if self.attesa_ospite(gid) <= 0:
                     raise Errore("Puoi già chiedere il prossimo: tienilo per dopo")
                 self.stato["ospiti"].setdefault(gid, {})["ultima"] = 0
+                if self.regole.get("livelli", True):
+                    self.stato["ospiti"][gid]["giro"] = {}   # 1.21: si apre subito un giro nuovo
                 msg = "Fatto: puoi chiedere il prossimo brano adesso"
             elif premio == "salta_coda":
                 mie = [r for r in self.stato["coda"] if r.get("ospite") == gid and r["stato"] == "attesa"]
@@ -5425,7 +5655,12 @@ class Gestore(BaseHTTPRequestHandler):
             return self.json(JB.vista_dj(self.ospite() if h or self.cookie("swig_g") else None))
         if percorso == "/api/cerca":
             gid = self.ospite()
-            return self.json({"risultati": JB.cerca(gid, (q.get("q") or [""])[0])})
+            try:
+                da = int((q.get("da") or ["0"])[0] or 0)
+            except ValueError:
+                da = 0
+            ris = JB.cerca(gid, (q.get("q") or [""])[0], da)
+            return self.json({"risultati": ris, "da": da, "altri": len(ris) >= RISULTATI_PAGINA and da + RISULTATI_PAGINA < RISULTATI_MAX})
         if percorso == "/api/statistiche":
             codice = re.sub(r"[^A-Z0-9]", "", (self.headers.get("X-Swig-Codice") or "").upper())
             atteso = re.sub(r"[^A-Z0-9]", "", (JB.config.get("codice_gestione") or "").upper())
@@ -5565,10 +5800,15 @@ class Gestore(BaseHTTPRequestHandler):
             gid = self.ospite()
             return self.json({"nome": JB.imposta_nome_dj(gid, str(d.get("nome") or "")), "dj": JB.io_dj(gid)})
         if percorso == "/api/vota":
-            ris = JB.vota(self.ospite(), str(d.get("richiesta") or ""))
+            ris = JB.vota(self.ospite(), str(d.get("richiesta") or ""), str(d.get("verso") or "su"), JB.iscritto(d.get("conto")))
             if ris.get("votato"):
                 JB.evento("voto")
             return self.json(ris)
+        if percorso == "/api/io":
+            # 1.21: il sito si presenta (con il token di chi è entrato con Google): il jukebox calcola il livello
+            gid = self.ospite()
+            JB.livello(gid, JB.iscritto(d.get("conto")))
+            return self.json(JB.vista_pubblica(gid))
         if percorso == "/api/ritira":
             ris = JB.ritira(self.ospite(), str(d.get("richiesta") or ""))
             JB.evento("ritirata")

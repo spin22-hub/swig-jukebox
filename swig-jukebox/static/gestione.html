@@ -314,6 +314,7 @@ select { font: inherit; color: inherit; background: var(--spazio); border: 2px s
     <form class="pannello" id="formRegole">
       <div class="campo spunta"><label for="r_orario">Accetta richieste solo con lo SWIG aperto<small>Dalle 19:00 alla chiusura, con gli orari del sito. Per una serata speciale si riaprono dal sito o togliendo questa spunta.</small></label><input type="checkbox" id="r_orario"></div>
       <div class="campo spunta"><label for="r_solo">Accetta richieste solo quando suona la musica<small>Così da fuori, a locale chiuso, non si può chiedere niente.</small></label><input type="checkbox" id="r_solo"></div>
+      <div class="campo spunta"><label for="r_livelli">Regole dei livelli del sito<small>1.21: attesa, canzoni e voti secondo il livello del profilo (Senza Volto: una canzone a sera). Con la spunta tolta valgono i tre numeri qui sotto.</small></label><input type="checkbox" id="r_livelli"></div>
       <div class="campo"><label for="r_max">Brani in coda per cliente</label><input type="number" id="r_max" min="1" max="10"></div>
       <div class="campo"><label for="r_senza">Canzoni a sera senza Google<small>Chi non è entrato con Google sul sito. 0 = nessun limite. Dediche e premi solo con Google.</small></label><input type="number" id="r_senza" min="0" max="20"></div>
       <div class="campo"><label for="r_min">Minuti tra una richiesta e l'altra</label><input type="number" id="r_min" min="0" max="60"></div>
@@ -1044,7 +1045,7 @@ select { font: inherit; color: inherit; background: var(--spazio); border: 2px s
 
   function caricaRegole() {
     var r = stato.regole_complete;
-    $("r_orario").checked = r.solo_in_orario !== false; $("r_solo").checked = r.solo_con_musica; $("r_max").value = r.max_attesa_per_ospite; $("r_senza").value = r.canzoni_senza_conto != null ? r.canzoni_senza_conto : 3; $("r_min").value = r.minuti_tra_richieste;
+    $("r_orario").checked = r.solo_in_orario !== false; $("r_solo").checked = r.solo_con_musica; $("r_max").value = r.max_attesa_per_ospite; $("r_senza").value = r.canzoni_senza_conto != null ? r.canzoni_senza_conto : 3; $("r_livelli").checked = r.livelli !== false; $("r_min").value = r.minuti_tra_richieste;
     $("r_ore").value = r.ore_senza_ripetizioni; $("r_durata").value = r.durata_max_minuti; $("r_coda").value = r.max_coda;
     $("r_espliciti").checked = r.blocca_espliciti; $("r_nera").value = (r.lista_nera || []).join("\n");
     $("r_indirizzo").value = stato.indirizzo || "";
@@ -1054,7 +1055,7 @@ select { font: inherit; color: inherit; background: var(--spazio); border: 2px s
   $("formRegole").addEventListener("submit", function (e) {
     e.preventDefault();
     api("/api/gestione/regole", {
-      solo_in_orario: $("r_orario").checked, solo_con_musica: $("r_solo").checked, max_attesa_per_ospite: $("r_max").value, canzoni_senza_conto: $("r_senza").value, minuti_tra_richieste: $("r_min").value,
+      solo_in_orario: $("r_orario").checked, solo_con_musica: $("r_solo").checked, max_attesa_per_ospite: $("r_max").value, canzoni_senza_conto: $("r_senza").value, livelli: $("r_livelli").checked, minuti_tra_richieste: $("r_min").value,
       ore_senza_ripetizioni: $("r_ore").value, durata_max_minuti: $("r_durata").value, max_coda: $("r_coda").value,
       blocca_espliciti: $("r_espliciti").checked, lista_nera: $("r_nera").value, indirizzo_pubblico: $("r_indirizzo").value
     }).then(function (d) { avviso(d.messaggio); regoleCaricate = false; aggiorna(); })
