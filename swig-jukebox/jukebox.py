@@ -43,7 +43,7 @@ import zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSIONE = "1.21"
+VERSIONE = "1.22"
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get("SWIG_JUKEBOX_DATA") or APP_DIR
@@ -60,7 +60,8 @@ SCOPI_PLAYLIST = ("playlist-read-private", "playlist-modify-private")
 # Il sito che può usare il jukebox dal browser dei clienti (menù con player e sezione Musica)
 ORIGINI_SITO = ("https://www.swigbar.net", "https://swigbar.net")
 API_PER_IL_SITO = ("/api/stato", "/api/schermo", "/api/cerca", "/api/richiedi", "/api/vota", "/api/ritira", "/api/evento", "/api/premio",
-                   "/api/dj", "/api/nome", "/api/io")
+                   "/api/dj", "/api/nome", "/api/io", "/api/chat", "/api/chat/scrivi", "/api/chat/rapido",
+                   "/api/chat/presenza", "/api/chat/staff")
 # Lo stato pubblicato dal gestionale sul sito: regole del jukebox (e menù, letto dal sito)
 STATO_SITO = "https://www.swigbar.net/stato.json"
 # Aggiornamenti (dalla 1.9): il sito pubblica jukebox/versione.json e il pacchetto (tar.gz in base64, con lo sha256 in
@@ -1281,6 +1282,345 @@ class Spotify(object):
 # Il jukebox
 # --------------------------------------------------------------------------
 
+# ==========================================================================
+# 1.22 (brief di Spin del 05/12/2026): Chat Live del sito, nella sezione Musica
+# --------------------------------------------------------------------------
+# Leggere: chiunque, dalle 19:00 alla chiusura vera (si azzera alle 04:00).
+# Scrivere: solo chi è entrato con Google. Livelli 0–1 solo con «📍 Sono allo SWIG» (posizione del telefono entro
+# 150 m + la sua precisione, vale 6 ore); dal livello 2 (Novizio del cicchetto) anche da casa. Da casa ci sono anche i
+# tre messaggi rapidi, con una sola attesa comune di 2 minuti. Massimo 100 caratteri, un messaggio ogni 30 secondi
+# (contati qui, per account: due schede non bastano a scavalcarli). Niente link, numeri di telefono, @ e parolacce.
+# Eventi automatici (una volta sola): brano messo in coda e nuovo primo della serata a Perfect Pour.
+# Staff (verificato con la sua riga di SwigStaffPrivato, leggibile solo da lui): accende e spegne la chat, cancella un
+# messaggio, nasconde i messaggi di una persona per la serata (shadowban: lei continua a vederli, gli altri no) e segna
+# la posizione del locale dal telefono al banco.
+# ==========================================================================
+CHAT_MAX = 100
+CHAT_PAUSA_S = 30
+CHAT_RAPIDI = {"arrivo": "👀 Sto arrivando", "tenetemene": "🥃 Tenetemene uno", "pezzo": "🔥 Grande pezzo"}
+CHAT_RAPIDI_PAUSA_S = 120
+CHAT_PRESENZA_S = 6 * 3600
+CHAT_RAGGIO_M = 150
+CHAT_PRECISIONE_MAX_M = 500
+CHAT_POSTO = (40.8436, 14.2278)     # Via Scarlatti (a occhio): lo staff lo segna giusto dalla pagina Staff
+CHAT_TENUTI = 300
+CHAT_MOSTRATI = 80
+CHAT_LIV_CASA = 2
+CHAT_AZZERA_ORA = 4
+COLLEZIONE_STAFF_PRIVATO = "SwigStaffPrivato"
+COLLEZIONE_GIOCO = "SwigGioco"
+
+
+def serata_chat(t=None):
+    """La serata della chat: si azzera alle 4 del mattino."""
+    return time.strftime("%Y-%m-%d", time.localtime((t or adesso()) - CHAT_AZZERA_ORA * 3600))
+
+
+def distanza_m(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371000 * math.asin(min(1, math.sqrt(h)))
+
+
+def regola_chat(testo):
+    """Il motivo per cui un messaggio non va, o None."""
+    t = testo.lower()
+    if re.search(r"https?:|www\.|\.(com|it|net|org|io|ly|me|eu|info|shop|app|gg|tv|co)\b|[a-z0-9]\.[a-z]{2,}/", t):
+        return "Niente link in chat."
+    if "@" in t:
+        return "Niente @ in chat: qui ci si parla tutti insieme."
+    if len(re.sub(r"\D", "", t)) >= 7:
+        return "Niente numeri di telefono in chat."
+    if parola_vietata(testo):
+        return "Questo messaggio non si può mandare: niente parolacce."
+    return None
+
+
+class Chat(object):
+    def __init__(self, jb):
+        self.jb = jb
+        self.serata = None
+        self.msg = []
+        self.n = 0
+        self.ultimo = {}       # account -> momento dell'ultimo messaggio scritto
+        self.rapido = {}       # account -> momento dell'ultimo messaggio rapido
+        self.presenze = {}     # account -> fino a quando vale «Sono allo SWIG»
+        self.ombra = set()     # account nascosti agli altri per la serata
+        self.telefono = {}     # telefono -> account (per le letture senza token)
+        self.eventi = set()
+        self.staff_cache = {}
+        self.record = {"letto": 0, "sera": None, "s": None}
+
+    # --- stato --------------------------------------------------------------
+    def cfg(self):
+        return self.jb.stato.setdefault("chat", {"accesa": True, "posto": None})
+
+    def posto(self):
+        p = self.cfg().get("posto")
+        return (float(p[0]), float(p[1])) if p else CHAT_POSTO
+
+    def azzera_se_serve(self):
+        s = serata_chat()
+        if s != self.serata:
+            self.serata, self.msg, self.ultimo, self.rapido, self.ombra, self.eventi = s, [], {}, {}, set(), set()
+            self.record = {"letto": 0, "sera": None, "s": s}
+
+    def aperta(self):
+        """(aperta, motivo): la chat si legge dalle 19:00 alla chiusura vera, se lo staff non l'ha spenta."""
+        if not self.cfg().get("accesa", True):
+            return False, "La chat è spenta dallo staff."
+        if self.jb.fuori_orario_sito or dentro_orario():
+            return True, None
+        return False, "La chat apre alle %02d:%02d, con lo SWIG." % tuple(APRE)
+
+    def membro_di(self, gid, membro):
+        if membro:
+            self.telefono[gid] = membro
+            if len(self.telefono) > 5000:
+                self.telefono.clear()
+        return membro or self.telefono.get(gid)
+
+    def nome_di(self, gid, nome):
+        d = self.jb.stato["dj"].get(gid) or {}
+        if d.get("nome") and not d.get("escluso"):
+            return d["nome"]
+        nome = pulisci_nome(nome)[:16]
+        if len(nome) >= 2 and not self.jb.nome_vietato(nome) and chiave_nome(nome) not in NOMI_RISERVATI:
+            return nome
+        return "Ospite"
+
+    def presente(self, m):
+        return bool(m) and self.presenze.get(m, 0) > adesso()
+
+    # --- lettura ------------------------------------------------------------
+    def vista(self, gid, membro=None, dopo=0, staff=False):
+        with self.jb.lock:
+            self.azzera_se_serve()
+            m = self.membro_di(gid, membro)
+            ok, motivo = self.aperta()
+            ora = adesso()
+            lista = []
+            if ok or staff:
+                for x in self.msg[-CHAT_MOSTRATI:]:
+                    if x["id"] <= dopo:
+                        continue
+                    mio = x["g"] == gid or (m and x["m"] == m)
+                    if x.get("ombra") and not mio and not staff:
+                        continue
+                    v = {k: x[k] for k in ("id", "ora", "tipo", "nome", "liv", "testo") if k in x}
+                    v["mio"] = bool(mio)
+                    if staff:
+                        v["ombra"] = bool(x.get("ombra"))
+                    lista.append(v)
+            liv = self.jb.liv_noto(gid) if m else 0
+            pres = self.presente(m)
+            io = {"entrato": bool(m), "livello": liv, "presente": pres,
+                  "presente_fino": ora_locale(self.presenze[m]) if pres else None,
+                  "da_casa": liv >= CHAT_LIV_CASA, "puo_scrivere": bool(ok and m and (pres or liv >= CHAT_LIV_CASA)),
+                  "attesa_s": max(0, int(CHAT_PAUSA_S - (ora - self.ultimo.get(m, 0)))) if m else 0,
+                  "rapidi_attesa_s": max(0, int(CHAT_RAPIDI_PAUSA_S - (ora - self.rapido.get(m, 0)))) if m else 0}
+            return {"accesa": bool(self.cfg().get("accesa", True)), "aperta": ok, "motivo": motivo, "messaggi": lista,
+                    "ultimo_id": self.n, "io": io, "max": CHAT_MAX, "pausa_s": CHAT_PAUSA_S,
+                    "rapidi": [{"k": k, "testo": t} for k, t in CHAT_RAPIDI.items()], "liv_casa": CHAT_LIV_CASA,
+                    "versione": VERSIONE}
+
+    # --- scrittura ----------------------------------------------------------
+    def aggiungi(self, tipo, testo, gid=None, membro=None, nome="", liv=None, ombra=False):
+        self.n += 1
+        x = {"id": self.n, "t": adesso(), "ora": time.strftime("%H:%M", time.localtime()), "tipo": tipo,
+             "nome": nome, "testo": testo, "g": gid, "m": membro}
+        if liv is not None:
+            x["liv"] = NOMI_LIVELLI[liv]
+        if ombra:
+            x["ombra"] = True
+        self.msg.append(x)
+        if len(self.msg) > CHAT_TENUTI:
+            del self.msg[:len(self.msg) - CHAT_TENUTI]
+        return x
+
+    def controlli(self, gid, membro):
+        if not membro:
+            raise Errore("Entra con Google dal Profilo per scrivere in chat.", 401)
+        ok, motivo = self.aperta()
+        if not ok:
+            raise Errore(motivo, 403)
+
+    def scrivi(self, gid, membro, testo, nome=""):
+        self.controlli(gid, membro)
+        liv = self.jb.livello(gid, membro)
+        testo = re.sub(r"\s+", " ", "".join(c for c in (testo or "") if unicodedata.category(c)[0] != "C")).strip()
+        if not testo:
+            raise Errore("Scrivi qualcosa prima di mandare.")
+        if len(testo) > CHAT_MAX:
+            raise Errore("Massimo %d caratteri." % CHAT_MAX)
+        r = regola_chat(testo)
+        if r:
+            raise Errore(r)
+        with self.jb.lock:
+            self.azzera_se_serve()
+            self.membro_di(gid, membro)
+            if liv < CHAT_LIV_CASA and not self.presente(membro):
+                raise Errore("Per scrivere tocca «📍 Sono allo SWIG». Da casa puoi scrivere dal livello %s."
+                             % NOMI_LIVELLI[CHAT_LIV_CASA], 403, {"serve_presenza": True})
+            att = int(CHAT_PAUSA_S - (adesso() - self.ultimo.get(membro, 0)))
+            if att > 0:
+                raise Errore("Aspetta %d secondi prima del prossimo messaggio." % att, 429, {"attesa_s": att})
+            self.ultimo[membro] = adesso()
+            self.aggiungi("testo", testo, gid, membro, self.nome_di(gid, nome), liv, membro in self.ombra)
+        return self.vista(gid, membro)
+
+    def rapido_invia(self, gid, membro, chiave, nome=""):
+        self.controlli(gid, membro)
+        if chiave not in CHAT_RAPIDI:
+            raise Errore("Messaggio rapido sconosciuto.")
+        liv = self.jb.livello(gid, membro)
+        with self.jb.lock:
+            self.azzera_se_serve()
+            self.membro_di(gid, membro)
+            att = int(CHAT_RAPIDI_PAUSA_S - (adesso() - self.rapido.get(membro, 0)))
+            if att > 0:
+                raise Errore("I messaggi rapidi tornano tra %d secondi." % att, 429, {"rapidi_attesa_s": att})
+            self.rapido[membro] = adesso()
+            self.aggiungi("rapido", CHAT_RAPIDI[chiave], gid, membro, self.nome_di(gid, nome), liv, membro in self.ombra)
+        return self.vista(gid, membro)
+
+    def presenza(self, gid, membro, lat, lon, acc):
+        if not membro:
+            raise Errore("Entra con Google dal Profilo per scrivere in chat.", 401)
+        try:
+            lat, lon, acc = float(lat), float(lon), max(0.0, float(acc or 0))
+        except (TypeError, ValueError):
+            raise Errore("Posizione non valida.")
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise Errore("Posizione non valida.")
+        if acc > CHAT_PRECISIONE_MAX_M:
+            raise Errore("La posizione del telefono è troppo vaga (±%d m): riprova tra poco, magari vicino alla porta." % acc, 422)
+        d = distanza_m((lat, lon), self.posto())
+        if d > CHAT_RAGGIO_M + acc:
+            raise Errore("Sembri a circa %d m dallo SWIG. Se sei al banco riprova, o chiedi allo staff." % max(0, d - acc), 403)
+        with self.jb.lock:
+            self.membro_di(gid, membro)
+            self.presenze[membro] = adesso() + CHAT_PRESENZA_S
+            for k in [k for k, v in self.presenze.items() if v < adesso()]:
+                del self.presenze[k]
+        return self.vista(gid, membro)
+
+    # --- eventi automatici ----------------------------------------------------
+    def evento_coda(self, gid, brano):
+        if not brano:
+            return
+        with self.jb.lock:
+            self.azzera_se_serve()
+            if not self.aperta()[0]:
+                return
+            k = ("coda", gid, brano.get("id") or brano.get("nome"))
+            if k in self.eventi:
+                return
+            self.eventi.add(k)
+            d = self.jb.stato["dj"].get(gid) or {}
+            chi = d.get("nome") if d.get("nome") and not d.get("escluso") else "Qualcuno"
+            art = ", ".join((brano.get("artisti") or [])[:2])
+            self.aggiungi("evento", "🎵 %s ha messo in coda «%s»%s" % (chi, brano.get("nome") or "un brano", (" di " + art) if art else ""))
+
+    def controlla_record(self):
+        """Ogni minuto, a chat aperta: il primo della serata a Perfect Pour (SwigGioco). La prima lettura non annuncia."""
+        with self.jb.lock:
+            self.azzera_se_serve()
+            if not self.aperta()[0] or adesso() - self.record["letto"] < 60:
+                return
+            self.record["letto"] = adesso()
+            prima = self.record["sera"]
+        sera = time.strftime("%Y-%m-%d", time.localtime(adesso() - 6 * 3600))   # la serata del sito finisce alle 6
+        corpo = {"dataCollectionId": COLLEZIONE_GIOCO, "query": {"filter": {"membro": True, "serata": sera},
+                 "sort": [{"fieldName": "punti", "order": "DESC"}], "paging": {"limit": 1}}}
+        try:
+            st, d = self.jb.wix_http("/wix-data/v2/items/query", corpo, self.jb.wix_token())
+            if st == 401:
+                self.jb.wix["token"] = None
+                st, d = self.jb.wix_http("/wix-data/v2/items/query", corpo, self.jb.wix_token())
+            if st != 200:
+                return
+            it = ((d or {}).get("dataItems") or [None])[0]
+            v = (it or {}).get("data") or {}
+            primo = (str(v.get("sigla") or "")[:18], int(v.get("punti") or 0)) if it else None
+        except Exception as e:
+            log.info("Record di Perfect Pour non letti: %s", e)
+            return
+        with self.jb.lock:
+            self.record["sera"] = primo or prima
+            if primo and prima is not None and primo != prima and primo[1] > prima[1] and ("rec",) + primo not in self.eventi:
+                self.eventi.add(("rec",) + primo)
+                self.aggiungi("evento", "🏆 Nuovo record della serata a Perfect Pour: %s con %d punti" % primo)
+            elif primo and prima is None and self.record.get("primo_letto"):
+                self.aggiungi("evento", "🏆 Primo record della serata a Perfect Pour: %s con %d punti" % primo)
+            self.record["primo_letto"] = True
+
+    def ciclo(self):
+        while not self.jb.ferma.wait(20):
+            try:
+                self.controlla_record()
+            except Exception:
+                log.exception("Chat: controllo dei record")
+
+    # --- staff --------------------------------------------------------------
+    def e_staff(self, token):
+        token = str(token or "")
+        if len(token) < 20:
+            return False
+        k = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        ora = adesso()
+        c = self.staff_cache.get(k)
+        if c and c[1] > ora:
+            return c[0]
+        corpo = {"dataCollectionId": COLLEZIONE_STAFF_PRIVATO, "query": {"paging": {"limit": 1}}}
+        try:
+            st, d = self.jb.wix_http("/wix-data/v2/items/query", corpo, token)
+            si = st == 200 and bool((d or {}).get("dataItems"))
+        except Exception as e:
+            log.warning("Verifica dello staff non riuscita: %s", e)
+            return c[0] if c else False
+        self.staff_cache[k] = (si, ora + (600 if si else 120))
+        return si
+
+    def staff(self, gid, token, azione, mid=None, lat=None, lon=None):
+        if not self.e_staff(token):
+            raise Errore("Solo lo staff può farlo.", 403)
+        with self.jb.lock:
+            self.azzera_se_serve()
+            c = self.cfg()
+            x = next((y for y in self.msg if str(y["id"]) == str(mid)), None) if mid is not None else None
+            if azione == "accendi":
+                c["accesa"] = True
+            elif azione == "spegni":
+                c["accesa"] = False
+            elif azione == "cancella" and x:
+                self.msg.remove(x)
+            elif azione == "ombra" and x and x.get("m"):
+                self.ombra.add(x["m"])
+                for y in self.msg:
+                    if y.get("m") == x["m"]:
+                        y["ombra"] = True
+            elif azione == "togli_ombra" and x and x.get("m"):
+                self.ombra.discard(x["m"])
+                for y in self.msg:
+                    if y.get("m") == x["m"]:
+                        y.pop("ombra", None)
+            elif azione == "posto":
+                try:
+                    c["posto"] = [round(float(lat), 6), round(float(lon), 6)]
+                except (TypeError, ValueError):
+                    raise Errore("Posizione non valida.")
+            elif azione != "vedi":
+                raise Errore("Azione sconosciuta o messaggio non trovato.", 404)
+            if azione != "vedi":
+                self.jb.salva()
+        v = self.vista(gid, None, 0, staff=True)
+        v["posto"] = list(self.posto())
+        v["posto_segnato"] = bool(self.cfg().get("posto"))
+        v["ombre"] = len(self.ombra)
+        return v
+
+
 class Jukebox(object):
     def __init__(self):
         self.lock = threading.RLock()
@@ -1298,6 +1638,7 @@ class Jukebox(object):
         self.inviato_durante = None  # uri del brano durante il quale abbiamo mandato l'ultima richiesta
         self.cache_ricerche = {}
         self.cache_brani = {}
+        self.chat = Chat(self)       # 1.22: Chat Live del sito
         self.conti = {}              # 1.19: impronta del token del sito -> (id dell'iscritto o None, scadenza)
         self.punti_cache = {}        # 1.21: telefono -> (punti SWIG letti dal sito, scadenza)
         self.ricerche_ospite = {}
@@ -2164,6 +2505,7 @@ class Jukebox(object):
                 if self.regole.get("livelli", True):
                     v["io"]["livello"] = self.io_livello(gid)
             v["livelli"] = bool(self.regole.get("livelli", True))
+            v["chat"] = True   # 1.22: il sito mostra la scheda «Chat Live»
             v["classifica_dj"] = bool(self.regole.get("classifica_dj", True))
             sp = self.salto_premio
             if sp and adesso() - sp["quando"] < 40:
@@ -5650,6 +5992,12 @@ class Gestore(BaseHTTPRequestHandler):
             return self.json(JB.vista_pubblica(self.ospite()))
         if percorso == "/api/schermo":
             return self.json(JB.vista_pubblica(None))
+        if percorso == "/api/chat":
+            try:
+                dopo = int((q.get("dopo") or ["0"])[0])
+            except ValueError:
+                dopo = 0
+            return self.json(JB.chat.vista(self.ospite(), None, dopo))
         if percorso == "/api/dj":
             h = self.headers.get("X-Swig-Ospite") or (q.get("o") or [""])[0]
             return self.json(JB.vista_dj(self.ospite() if h or self.cookie("swig_g") else None))
@@ -5789,6 +6137,7 @@ class Gestore(BaseHTTPRequestHandler):
                 raise
             if ris.get("messaggio") == "Aggiunto in coda":
                 JB.evento("richiesta", gid, JB.cache_brani.get(tid), sito=bool(self.origine_sito()))
+                JB.chat.evento_coda(gid, JB.cache_brani.get(tid))
             else:
                 JB.evento("voto")
             return self.json(ris)
@@ -5809,6 +6158,26 @@ class Gestore(BaseHTTPRequestHandler):
             gid = self.ospite()
             JB.livello(gid, JB.iscritto(d.get("conto")))
             return self.json(JB.vista_pubblica(gid))
+        # 1.22: Chat Live
+        if percorso == "/api/chat":
+            gid = self.ospite()
+            try:
+                dopo = int(d.get("dopo") or 0)
+            except (TypeError, ValueError):
+                dopo = 0
+            return self.json(JB.chat.vista(gid, JB.iscritto(d.get("conto")), dopo))
+        if percorso == "/api/chat/scrivi":
+            gid = self.ospite()
+            return self.json(JB.chat.scrivi(gid, JB.iscritto(d.get("conto")), str(d.get("testo") or ""), str(d.get("nome") or "")))
+        if percorso == "/api/chat/rapido":
+            gid = self.ospite()
+            return self.json(JB.chat.rapido_invia(gid, JB.iscritto(d.get("conto")), str(d.get("k") or ""), str(d.get("nome") or "")))
+        if percorso == "/api/chat/presenza":
+            gid = self.ospite()
+            return self.json(JB.chat.presenza(gid, JB.iscritto(d.get("conto")), d.get("lat"), d.get("lon"), d.get("acc")))
+        if percorso == "/api/chat/staff":
+            gid = self.ospite()
+            return self.json(JB.chat.staff(gid, d.get("conto"), str(d.get("azione") or "vedi"), d.get("id"), d.get("lat"), d.get("lon")))
         if percorso == "/api/ritira":
             ris = JB.ritira(self.ospite(), str(d.get("richiesta") or ""))
             JB.evento("ritirata")
@@ -5906,6 +6275,7 @@ def main():
     threading.Thread(target=JB.ciclo_aperture, name="aperture", daemon=True).start()
     threading.Thread(target=JB.prepara_radio, name="radio", daemon=True).start()
     threading.Thread(target=JB.ciclo_salvataggio, name="salvataggio", daemon=True).start()
+    threading.Thread(target=JB.chat.ciclo, name="chat", daemon=True).start()
     try:
         server.serve_forever(poll_interval=0.5)
     finally:

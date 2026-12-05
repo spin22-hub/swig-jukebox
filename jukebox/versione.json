@@ -1,7 +1,7 @@
 {
- "versione": "1.21",
- "file": "jukebox/swig-jukebox-1.21.tar.gz",
- "sha256": "4bb63f7665fd6370963b4f9de5a5f3821782e4da33e86d3182e348fb1bfd7fa5",
- "note": "Livelli del sito: attesa, canzoni e voti per livello, Senza Volto una canzone a sera, voti in su e in giù, «Mostra altri» nella ricerca.",
- "data": "29/11/2026"
+ "versione": "1.22",
+ "file": "jukebox/swig-jukebox-1.22.tar.gz",
+ "sha256": "d959707c06a6ce573b60469941dd43bb58d4eaa770f0e342b9d4db0f8e9b8dcb",
+ "note": "Chat Live del sito: lettura dalle 19:00 alla chiusura, scrittura con Google («Sono allo SWIG» o da casa dal livello 2), messaggi rapidi, limiti e filtri, eventi della coda e dei record, comandi per lo staff.",
+ "data": "05/12/2026"
 }
